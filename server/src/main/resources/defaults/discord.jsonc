@@ -3,5 +3,8 @@
     "bot_token" : "",
     //The id of the channel where game chat and Discord chat meet; must be set.
     //In Discord: Settings, Advanced, Developer Mode on, then right-click the channel, Copy Channel ID
-    "chat_channel_id" : ""
+    "chat_channel_id" : "",
+    //The ids of the roles whose members may run /restart and /exec, for example ["123456789012345678"].
+    //Empty means nobody may. In Discord: Server Settings, Roles, right-click a role, Copy Role ID
+    "admin_role_ids" : []
 }

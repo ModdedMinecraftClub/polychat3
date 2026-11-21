@@ -22,6 +22,7 @@ import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.requests.GatewayIntent;
+import net.dv8tion.jda.api.utils.messages.MessageRequest;
 
 /** Joins the network's chat with one Discord channel, through a bot. */
 public class DiscordModule implements Module {
@@ -52,6 +53,8 @@ public class DiscordModule implements Module {
         this.context = context;
         this.config = config;
         context.claim(SERVER_ID, SERVER_NAME);
+        // No message the bot sends may ping anyone, whatever text it carries
+        MessageRequest.setDefaultMentions(Collections.emptySet());
         jda = JDABuilder.createLight(config.getBotToken(), GatewayIntent.GUILD_MESSAGES, GatewayIntent.MESSAGE_CONTENT)
                 .build();
         jda.awaitReady();
@@ -66,10 +69,13 @@ public class DiscordModule implements Module {
         }
         LOG.info("Discord chat channel is #{}", chatChannel.getName());
         context.onRelayed(this::relayed);
-        jda.addEventListener(new DiscordListener(context, SERVER_ID, config.getChatChannelId()));
+        jda.addEventListener(
+                new DiscordListener(context, SERVER_ID, config.getChatChannelId(), config.getAdminRoleIds()));
         chatChannel.getGuild().updateCommands()
                 .addCommands(Commands.slash("online", "Show every game server and who is on it"),
                         Commands.slash("tps", "Show how well a game server keeps up").addOption(OptionType.STRING,
+                                "server", "The server's id, for example a5", true),
+                                Commands.slash("restart", "Restart a game server").addOption(OptionType.STRING,
                                 "server", "The server's id, for example a5", true))
                 .queue();
     }
