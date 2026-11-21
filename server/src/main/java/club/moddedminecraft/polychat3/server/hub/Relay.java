@@ -85,6 +85,17 @@ final class Relay {
     }
 
     /**
+     * @param server the id a module claimed, such as discord.
+     * @param serverName the name it claimed with, such as Discord.
+     * @return a {@code chatMessage} from a module, with the next relay {@code seq}, kept for replay like chat from a
+     * game server.
+     */
+    S2CRelayed chat(String server, String serverName, String player, String senderId, String message) {
+        return keep(new S2CChatMessage(server, serverName, ++lastRelayed, player,
+                senderId, message));
+    }
+
+    /**
      * @param id the server reconnecting.
      * @param after the client's {@code lastRelayed}.
      * @return every kept frame with {@code seq} above {@code after} that didn't come from {@code id}, oldest first.

@@ -6,9 +6,12 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import club.moddedminecraft.polychat3.core.config.ConfigLoader;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CRelayed;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CSystemMessage;
 import club.moddedminecraft.polychat3.server.hub.Hub;
 
@@ -40,6 +43,47 @@ public final class ModuleContext {
     public CompletableFuture<C2SCommandResult> runCommand(String server, String name, String defaultCommand,
             List<String> args) {
         return hub.runCommand(server, name, defaultCommand, args);
+    }
+
+    /**
+     * Adds a handler that gets every relayed frame from now on: chat, joins, leaves, player lists and server
+     * status, from game servers and from other modules. It runs on the hub thread, so it must return at once; slow
+     * work belongs on the module's own threads.
+     */
+    public void onRelayed(Consumer<S2CRelayed> handler) {
+        hub.onRelayed(handler);
+    }
+
+    /**
+     * Reserves a server id for this module's chat, so no game server can connect with it. Call it once from
+     * enable.
+     *
+     * @param id the server id the module's frames carry, for example discord.
+     * @param name the name they carry as serverName, for example Discord.
+     * @throws IllegalArgumentException if id isn't a valid server id.
+     */
+    public void claim(String id, String name) {
+        hub.claim(id, name);
+    }
+
+    /**
+     * Sends chat from this module to every game server, as a chatMessage from the server id the module claimed.
+     *
+     * @param server the id this module claimed with claim.
+     * @param player the name to show, for example a Discord nickname.
+     * @param senderId who sent it, for example a Discord user id.
+     */
+    public void chat(String server, String player, String senderId, String message) {
+        hub.chat(server, player, senderId, message);
+    }
+
+    /**
+     * What the hub knows about every game server now: its name, state, players and the rest.
+     *
+     * @return completed on the hub thread with every server in any state, sorted by id.
+     */
+    public CompletableFuture<List<S2CServerEntry>> serverList() {
+        return hub.serverList();
     }
 
     /**

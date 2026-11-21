@@ -135,8 +135,9 @@ final class Roster {
     }
 
     /**
-     * @return every server the hub knows except {@code id}, in any state and sorted by id, each with its own copy
-     *         of the players. For {@code handshakeAccepted.servers}.
+     * @return every server the hub knows except {@code id}, or every one if {@code id} is null, in any state and
+     *         sorted by id, each with its own copy of the players. For {@code handshakeAccepted.servers} and for
+     *         modules.
      */
     List<S2CServerEntry> others(String id) {
         List<S2CServerEntry> others = new ArrayList<>();

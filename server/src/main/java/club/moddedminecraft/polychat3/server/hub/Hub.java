@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +36,7 @@ import club.moddedminecraft.polychat3.core.payloads.s2c.S2CMute;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CMuteList;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CRelayed;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CRunCommand;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CSystemMessage;
 import club.moddedminecraft.polychat3.server.net.Connection;
 
@@ -67,6 +69,10 @@ public final class Hub {
     private final Mutes mutes;
     /** The commands sent to game servers with {@code runCommand} that have no answer yet. */
     private final CommandBroker commands;
+    /** The modules' handlers, which get every relayed frame. */
+    private final Dispatcher dispatcher = new Dispatcher();
+    /** The server ids modules have claimed, each with the name its frames carry, such as discord and Discord. */
+    private final Map<String, String> claimed = new HashMap<>();
     /** The hub thread. Everything the hub does runs on it. */
     private final ScheduledExecutorService thread = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread hubThread = new Thread(runnable, "polychat-hub");
@@ -140,7 +146,7 @@ public final class Hub {
                 LOG.info("{} disconnected with {}", handshake.getServer(), code);
                 commands.fail(id, id + " went offline");
                 if (roster.disconnected(id)) {
-                    broadcast(relay.status(roster.entry(id)), connection);
+                    sendRelayed(relay.status(roster.entry(id)), connection);
                 }
             }
         }));
@@ -165,6 +171,70 @@ public final class Hub {
      */
     public ScheduledFuture<?> every(long period, TimeUnit unit, Runnable task) {
         return thread.scheduleAtFixedRate(logged(task), period, period, unit);
+    }
+
+    /**
+     * Adds a module's handler, which gets every relayed frame from now on, on the hub thread. It must return at
+     * once. Safe from any thread: it only posts to the hub thread.
+     */
+    public void onRelayed(Consumer<S2CRelayed> handler) {
+        thread.execute(logged(() -> {
+            dispatcher.add(handler);
+        }));
+    }
+
+    /**
+     * Reserves a server id for a module that sends chat, such as discord, so no game server can connect with it, as
+     * in PROTOCOL.md "Server ids". A module calls it from its enable, which runs before the hub accepts
+     * connections. Safe from any thread: it only posts to the hub thread.
+     *
+     * @param id the server id the module's frames carry.
+     * @param name the name they carry as serverName, for example Discord.
+     * @throws IllegalArgumentException if id isn't a valid server id.
+     */
+    public void claim(String id, String name) {
+        if (!Protocol.SERVER_ID.matcher(id).matches()) {
+            throw new IllegalArgumentException("Can't claim invalid server id " + id);
+        }
+        thread.execute(logged(() -> {
+            claimed.put(id, name);
+        }));
+    }
+
+    /**
+     * Sends chat from a module, such as a line typed in Discord, to every game server and every module's handler,
+     * as a chatMessage from the server id the module claimed. Safe from any thread: it only posts to the hub
+     * thread.
+     *
+     * @param server the id the module claimed; chat under an id no module claimed is logged and dropped.
+     * @param player the name to show, for example a Discord nickname.
+     * @param senderId who sent it, for example a Discord user id.
+     */
+    public void chat(String server, String player, String senderId, String message) {
+        thread.execute(logged(() -> {
+            String name = claimed.get(server);
+            if (name == null) {
+                LOG.error("Dropped chat from {}: no module claimed that id", server);
+                return;
+            }
+            S2CRelayed frame = relay.chat(server, name, player, senderId, message);
+            sendRelayed(frame, null);
+        }));
+    }
+
+    /**
+     * What the hub knows about every game server now, for a module, such as Discord's /online. Safe from any
+     * thread: it only posts to the hub thread.
+     *
+     * @return completed on the hub thread with every server in any state, sorted by id, each with its own copy of
+     *         its players.
+     */
+    public CompletableFuture<List<S2CServerEntry>> serverList() {
+        CompletableFuture<List<S2CServerEntry>> result = new CompletableFuture<>();
+        thread.execute(logged(() -> {
+            result.complete(roster.others(null));
+        }));
+        return result;
     }
 
     /**
@@ -218,6 +288,15 @@ public final class Hub {
         }
     }
 
+    /**
+     * Sends a relayed frame to every active game server except origin, or to every one if origin is null. Every
+     * relayed frame leaves the hub through here.
+     */
+    private void sendRelayed(S2CRelayed frame, Connection origin) {
+        broadcast(frame, origin);
+        dispatcher.dispatch(frame);
+    }
+
     /** Wraps a hub task so an exception is logged instead of silently lost by the executor. */
     private static Runnable logged(Runnable task) {
         return () -> {
@@ -253,7 +332,7 @@ public final class Hub {
         connection.validFrame();
         String id = connection.getHandshake().getServer();
         if (roster.heard(id, System.nanoTime())) {
-            broadcast(relay.status(roster.entry(id)), connection);
+            sendRelayed(relay.status(roster.entry(id)), connection);
         }
         if (!(payload instanceof C2SEvent)) {
             // heartbeat and protocolError aren't events, so no ack
@@ -264,7 +343,7 @@ public final class Hub {
             roster.update(id, event);
             S2CRelayed relayed = relay.relayed(roster.entry(id), event);
             if (relayed != null) {
-                broadcast(relayed, connection);
+                sendRelayed(relayed, connection);
             }
             if (event instanceof C2SMute) {
                 mute(id, (C2SMute) event);
@@ -284,7 +363,7 @@ public final class Hub {
     private void checkQuiet() {
         for (String id : roster.unresponsive(System.nanoTime())) {
             LOG.warn("{} unresponsive: no frame for {} s", id, Roster.QUIET_SECONDS);
-            broadcast(relay.status(roster.entry(id)), servers.get(id));
+            sendRelayed(relay.status(roster.entry(id)), servers.get(id));
             commands.fail(id, id + " is unresponsive");
         }
     }
@@ -366,6 +445,11 @@ public final class Hub {
             refuse(connection, Protocol.CLOSE_BAD_SERVER_ID, "bad_server_id", "invalid server id " + id);
             return;
         }
+        if (claimed.containsKey(id)) {
+            refuse(connection, Protocol.CLOSE_BAD_SERVER_ID, "bad_server_id",
+                    "server id " + id + " is claimed by a module");
+            return;
+        }
         if (!MessageDigest.isEqual(token, handshake.getToken().getBytes(StandardCharsets.UTF_8))) {
             refuse(connection, Protocol.CLOSE_BAD_TOKEN, "bad_token", "wrong token for " + id);
             return;
@@ -384,7 +468,7 @@ public final class Hub {
             refuse(old, Protocol.CLOSE_REPLACED, "replaced", "replaced by a newer connection for " + id);
         }
         // The other servers last saw this one offline or unresponsive, or never saw it, as after a hub restart
-        broadcast(relay.status(roster.entry(id)), connection);
+        sendRelayed(relay.status(roster.entry(id)), connection);
         // lastSeq lets the client resend what the hub missed; servers is every other game server's current
         // state
         connection
