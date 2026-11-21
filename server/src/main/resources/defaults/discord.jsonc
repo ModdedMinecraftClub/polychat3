@@ -1,0 +1,7 @@
+{
+    //The bot's token from the Discord Developer Portal; must be set. Keep it secret
+    "bot_token" : "",
+    //The id of the channel where game chat and Discord chat meet; must be set.
+    //In Discord: Settings, Advanced, Developer Mode on, then right-click the channel, Copy Channel ID
+    "chat_channel_id" : ""
+}

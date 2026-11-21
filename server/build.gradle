@@ -22,6 +22,11 @@ dependencies {
     implementation project(path: ':core', configuration: 'shadowRuntimeElements')
     implementation 'org.java-websocket:Java-WebSocket:1.6.0'
     implementation 'com.google.code.gson:gson:2.15.0'
+    // The discord module's library. opus-java and tink are only for voice, which the bot doesn't use
+    implementation('net.dv8tion:JDA:6.7.0') {
+        exclude module: 'opus-java'
+        exclude module: 'tink'
+    }
     // Java-WebSocket logs through SLF4J; this prints its logs and ours to stderr
     runtimeOnly 'org.slf4j:slf4j-simple:2.0.13'
 

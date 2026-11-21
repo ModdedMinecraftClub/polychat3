@@ -1,0 +1,120 @@
+package club.moddedminecraft.polychat3.server.modules.discord;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import club.moddedminecraft.polychat3.core.payloads.ServerState;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CChatMessage;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CPlayerJoin;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CPlayerLeave;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CRelayed;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerStatus;
+import club.moddedminecraft.polychat3.server.module.Module;
+import club.moddedminecraft.polychat3.server.module.ModuleContext;
+
+import net.dv8tion.jda.api.JDA;
+import net.dv8tion.jda.api.JDABuilder;
+import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
+import net.dv8tion.jda.api.interactions.commands.OptionType;
+import net.dv8tion.jda.api.interactions.commands.build.Commands;
+import net.dv8tion.jda.api.requests.GatewayIntent;
+
+/** Joins the network's chat with one Discord channel, through a bot. */
+public class DiscordModule implements Module {
+    private static final Logger LOG = LoggerFactory.getLogger(DiscordModule.class);
+    /** The server id Discord's chat carries. No game server may use it. */
+    private static final String SERVER_ID = "discord";
+    /** The server name Discord's chat carries. */
+    private static final String SERVER_NAME = "Discord";
+
+    private ModuleContext context;
+    private DiscordConfig config;
+    /** The bot; null until enable has logged it in. */
+    private JDA jda;
+    /** The Discord channel where game chat and Discord chat meet; null until enable has found it. */
+    private TextChannel chatChannel;
+    /** The last state posted for each server, by id, so a repeated status isn't posted twice. Hub thread only. */
+    private final Map<String, ServerState> states = new HashMap<>();
+
+    @Override
+    public String id() {
+        return "discord";
+    }
+
+    @Override
+    public void enable(ModuleContext context) throws Exception {
+        DiscordConfig config = context.config(DiscordConfig.class);
+        config.validate();
+        this.context = context;
+        this.config = config;
+        context.claim(SERVER_ID, SERVER_NAME);
+        jda = JDABuilder.createLight(config.getBotToken(), GatewayIntent.GUILD_MESSAGES, GatewayIntent.MESSAGE_CONTENT)
+                .build();
+        jda.awaitReady();
+        LOG.info("Discord bot connected as {}", jda.getSelfUser().getName());
+        chatChannel = jda.getTextChannelById(config.getChatChannelId());
+        if (chatChannel == null) {
+            throw new IllegalArgumentException(
+                    "chat_channel_id " + config.getChatChannelId() + " is not a text channel the bot can see");
+        }
+        if (!chatChannel.canTalk()) {
+            throw new IllegalArgumentException("the bot may not send messages in #" + chatChannel.getName());
+        }
+        LOG.info("Discord chat channel is #{}", chatChannel.getName());
+        context.onRelayed(this::relayed);
+        jda.addEventListener(new DiscordListener(context, SERVER_ID, config.getChatChannelId()));
+        chatChannel.getGuild().updateCommands()
+                .addCommands(Commands.slash("online", "Show every game server and who is on it"),
+                        Commands.slash("tps", "Show how well a game server keeps up").addOption(OptionType.STRING,
+                                "server", "The server's id, for example a5", true))
+                .queue();
+    }
+
+    @Override
+    public void disable() {
+        if (jda != null) {
+            jda.shutdown();
+        }
+    }
+
+    /**
+     * Gets every relayed frame, on the hub thread, and posts chat, joins, leaves and changes of a server's state in
+     * the Discord channel. Skips what came from Discord itself, which is already in the channel.
+     */
+    private void relayed(S2CRelayed frame) {
+        if (!(frame.getServer().equals(SERVER_ID))) {
+            if (frame instanceof S2CChatMessage) {
+                S2CChatMessage chat = (S2CChatMessage) frame;
+                String line = DiscordFormats.chat(chat.getServer(), chat.getPlayer(), chat.getMessage());
+                post(line);
+            }
+            if (frame instanceof S2CPlayerJoin) {
+                S2CPlayerJoin join = (S2CPlayerJoin) frame;
+                String line = DiscordFormats.joined(join.getServer(), join.getPlayer());
+                post(line);
+            }
+            if (frame instanceof S2CPlayerLeave) {
+                S2CPlayerLeave leave = (S2CPlayerLeave) frame;
+                String line = DiscordFormats.left(leave.getServer(), leave.getPlayer());
+                post(line);
+            }
+            if (frame instanceof S2CServerStatus) {
+                S2CServerStatus status = (S2CServerStatus) frame;
+                ServerState previous = states.put(status.getServer(), status.getState());
+                if (previous != status.getState()) {
+                    String line = DiscordFormats.status(status.getServer(), status.getServerName(), status.getState());
+                    post(line);
+                }
+            }
+        }
+    }
+
+    /** Posts one line in the chat channel. Returns at once: JDA sends it on its own threads. It pings nobody. */
+    private void post(String line) {
+        chatChannel.sendMessage(line).setAllowedMentions(Collections.emptySet()).queue();
+    }
+}
