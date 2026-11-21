@@ -59,3 +59,8 @@ tasks.named('shadowJar') {
 tasks.matching { it.name in ['distZip', 'distTar', 'shadowDistZip', 'shadowDistTar'] }.configureEach {
     enabled = false
 }
+
+// The console module reads commands from the hub's stdin, which gradle run doesn't pass on by default
+tasks.named('run') {
+    standardInput = System.in
+}
