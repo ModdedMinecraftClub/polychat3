@@ -13,15 +13,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import club.moddedminecraft.polychat3.core.client.ClientSession;
-import club.moddedminecraft.polychat3.core.client.MessageListener;
 import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.ServerState;
-import club.moddedminecraft.polychat3.core.payloads.s2c.S2CChatMessage;
-import club.moddedminecraft.polychat3.core.payloads.s2c.S2CPlayerJoin;
-import club.moddedminecraft.polychat3.core.payloads.s2c.S2CPlayerLeave;
-import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
-import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerStatus;
-import club.moddedminecraft.polychat3.core.payloads.s2c.S2CSystemMessage;
 
 /**
  * A game server without the game, for testing against a hub: prints what the hub sends, sends each typed line as
@@ -50,46 +43,13 @@ public final class FakeClient {
         }
 
         JavaWebSocketTransport transport = new JavaWebSocketTransport(new URI(url));
-        MessageListener listener = new MessageListener() {
-            @Override
-            public void chatMessage(S2CChatMessage message) {
-                System.out.println("[" + message.getServerName() + "] " + message.getPlayer() + ": "
-                        + message.getMessage());
-            }
-
-            @Override
-            public void servers(List<S2CServerEntry> servers) {
-                for (S2CServerEntry server : servers) {
-                    System.out.println("* " + server.getId() + " (" + server.getName() + ") " + server.getState() + ", "
-                            + server.getPlayers().size() + " online");
-                }
-            }
-
-            @Override
-            public void serverStatus(S2CServerStatus message) {
-                System.out.println("* " + message.getServerName() + " is now " + message.getState());
-            }
-
-            @Override
-            public void playerJoin(S2CPlayerJoin message) {
-                System.out.println("* " + message.getPlayer() + " joined " + message.getServerName());
-            }
-
-            @Override
-            public void playerLeave(S2CPlayerLeave message) {
-                System.out.println("* " + message.getPlayer() + " left " + message.getServerName());
-            }
-
-            @Override
-            public void systemMessage(S2CSystemMessage message) {
-                System.out.println("! " + message.getMessage());
-            }
-        };
+        FakeListener listener = new FakeListener();
         // Who is online, as a game would know it; the session asks for a copy after every handshakeAccepted
         List<PlayerInfo> online = new CopyOnWriteArrayList<>();
         ClientSession session = new ClientSession(id, name, token, "gray", "localhost", 20, transport, listener,
                 () -> new ArrayList<>(online));
         transport.setSession(session);
+        listener.setSession(session);
 
         // The server starts and Tester joins before the first connection: the events wait in the session's buffer
         // and go out after handshakeAccepted, followed by a player list that already has Tester
