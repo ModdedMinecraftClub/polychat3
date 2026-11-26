@@ -1,6 +1,7 @@
 package club.moddedminecraft.polychat3.server.modules.discord;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -131,48 +132,95 @@ class DiscordFormatsTest {
     }
 
     @Test
-    void commandResultShowsTheOutputInACodeBlock() {
-        assertEquals("`[A5]` tps:\n```\nOverall: 20.0 TPS\n```",
-                DiscordFormats.commandResult("a5", "tps", true, "Overall: 20.0 TPS\n", false));
+    void commandMessagesIsOneMessageWhenTheOutputFits() {
+        assertEquals(Collections.singletonList("`[A5]` tps:\n```\nOverall: 20.0 TPS\n```"),
+                DiscordFormats.commandMessages("a5", "tps", true, "Overall: 20.0 TPS\n", false));
+        assertEquals(Collections.singletonList("`[A5]` tps (error):\n```\nUnknown command\n```"),
+                DiscordFormats.commandMessages("a5", "tps", false, "Unknown command", false));
     }
 
     @Test
-    void commandResultSaysWhenTheServerReportedAnError() {
-        assertEquals("`[A5]` tps (error):\n```\nUnknown command\n```",
-                DiscordFormats.commandResult("a5", "tps", false, "Unknown command", false));
+    void commandMessagesWithNoOutput() {
+        assertEquals(Collections.singletonList("`[A5]` restart: no output"),
+                DiscordFormats.commandMessages("a5", "restart", true, "", false));
+        assertEquals(Collections.singletonList("`[A5]` restart (error): no output"),
+                DiscordFormats.commandMessages("a5", "restart", false, " \n", false));
     }
 
     @Test
-    void commandResultWithNoOutput() {
-        assertEquals("`[A5]` restart: no output", DiscordFormats.commandResult("a5", "restart", true, "", false));
-        assertEquals("`[A5]` restart (error): no output",
-                DiscordFormats.commandResult("a5", "restart", false, " \n", false));
+    void commandMessagesMarksOutputTheServerCut() {
+        assertEquals(Collections.singletonList("`[A5]` tps:\n```\nhalf an ans\n```\nAnswer cut short"),
+                DiscordFormats.commandMessages("a5", "tps", true, "half an ans", true));
     }
 
     @Test
-    void commandResultMarksOutputTheServerCut() {
-        assertEquals("`[A5]` tps:\n```\nhalf an ans\n```\nAnswer cut short",
-                DiscordFormats.commandResult("a5", "tps", true, "half an ans", true));
+    void commandMessagesCannotCloseItsOwnCodeBlock() {
+        assertEquals(Collections.singletonList("`[A5]` exec:\n```\nbefore '''after\n```"),
+                DiscordFormats.commandMessages("a5", "exec", true, "before ```after", false));
     }
 
     @Test
-    void commandResultCutsOutputThatIsTooLongForOneMessage() {
-        StringBuilder longOutput = new StringBuilder();
-        for (int i = 0; i < 300; i++) {
-            longOutput.append("line ").append(i).append(" of a long answer\n");
+    void commandMessagesSpreadsLongOutputOverSeveralMessages() {
+        List<String> messages = DiscordFormats.commandMessages("a5", "exec", true, lines(200), false);
+
+        assertEquals(3, messages.size());
+        assertTrue(messages.get(0).startsWith("`[A5]` exec:\n```\nline 0 of a long answer\n"));
+        StringBuilder shown = new StringBuilder();
+        for (int i = 0; i < messages.size(); i++) {
+            String message = messages.get(i);
+            assertTrue(message.length() <= DiscordFormats.MESSAGE_LIMIT, message.length() + " characters");
+            // Every message is a whole code block of whole lines, and only the first has the header
+            String block = i == 0 ? message.substring("`[A5]` exec:\n".length()) : message;
+            assertTrue(block.startsWith("```\nline "), block);
+            assertTrue(block.endsWith(" of a long answer\n```"), block);
+            shown.append(block, "```\n".length(), block.length() - "```".length());
         }
-
-        String text = DiscordFormats.commandResult("a5", "exec", true, longOutput.toString(), false);
-
-        assertEquals(DiscordFormats.MESSAGE_LIMIT, text.length());
-        assertTrue(text.startsWith("`[A5]` exec:\n```\nline 0 of a long answer\n"));
-        assertTrue(text.endsWith("\n```\nAnswer cut short"));
+        assertEquals(lines(200), shown.toString());
     }
 
     @Test
-    void commandResultCannotCloseItsOwnCodeBlock() {
-        assertEquals("`[A5]` exec:\n```\nbefore '''after\n```",
-                DiscordFormats.commandResult("a5", "exec", true, "before ```after", false));
+    void commandMessagesMarksOnlyTheLastMessageWhenTheServerCutLongOutput() {
+        List<String> messages = DiscordFormats.commandMessages("a5", "exec", true, lines(200), true);
+
+        assertEquals(3, messages.size());
+        assertFalse(messages.get(0).contains("Answer cut short"));
+        assertFalse(messages.get(1).contains("Answer cut short"));
+        assertTrue(messages.get(2).endsWith("\n```\nAnswer cut short"));
+    }
+
+    @Test
+    void commandMessagesStopsAtTheMostMessagesAndSaysSo() {
+        List<String> messages = DiscordFormats.commandMessages("a5", "exec", true, lines(2000), false);
+
+        assertEquals(DiscordFormats.MAX_MESSAGES, messages.size());
+        for (String message : messages) {
+            assertTrue(message.length() <= DiscordFormats.MESSAGE_LIMIT, message.length() + " characters");
+        }
+        assertTrue(messages.get(DiscordFormats.MAX_MESSAGES - 1).endsWith(" of a long answer\n```\nAnswer cut short"));
+    }
+
+    @Test
+    void commandMessagesFitEvenWhenOneLineIsLongerThanAMessage() {
+        StringBuilder oneLine = new StringBuilder();
+        for (int i = 0; i < 5000; i++) {
+            oneLine.append('x');
+        }
+        List<String> messages = DiscordFormats.commandMessages("a-very-long-id16", "exec", false,
+                oneLine.toString(), true);
+
+        assertEquals(3, messages.size());
+        for (String message : messages) {
+            assertTrue(message.length() <= DiscordFormats.MESSAGE_LIMIT, message.length() + " characters");
+        }
+    }
+
+    /** That many numbered lines, each ending with a line break. */
+    private static String lines(int count) {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            text.append("line ").append(i).append(" of a long answer\n");
+        }
+        return text.toString();
     }
 
     @Test

@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.server.module.ModuleContext;
 
 import net.dv8tion.jda.api.entities.Role;
@@ -60,8 +61,9 @@ final class DiscordListener extends ListenerAdapter {
     /**
      * Called by JDA, on one of its own threads, when someone runs one of the bot's slash commands. Each answer is
      * first "thinking", since Discord wants a reaction within 3 seconds, then the real one once the hub has it.
-     * /online lists every game server and who is on it; /tps and /restart run a command on one game server.
-     * /restart is refused unless the person holds an admin role.
+     * /online lists every game server and who is on it; /tps and /restart run a fixed command on one game server,
+     * and /exec runs the command the person typed, on one game server or, with "all" as the server, on every one
+     * that is running. /restart and /exec are refused unless the person holds an admin role.
      */
     @Override
     public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
@@ -83,6 +85,19 @@ final class DiscordListener extends ListenerAdapter {
             String server = event.getOption("server").getAsString().toLowerCase(Locale.ROOT);
             run(event, server, "restart", "stop", Collections.emptyList());
         }
+        if (event.getName().equals("exec")) {
+            if (!isAdmin(event)) {
+                event.reply("You may not use /exec.").setEphemeral(true).queue();
+                return;
+            }
+            String server = event.getOption("server").getAsString().toLowerCase(Locale.ROOT);
+            String command = event.getOption("command").getAsString();
+            if (server.equals("all")) {
+                runOnAll(event, command);
+                return;
+            }
+            run(event, server, "exec", "$args", Collections.singletonList(command));
+        }
     }
 
     /**
@@ -100,22 +115,52 @@ final class DiscordListener extends ListenerAdapter {
         return Admins.isAdmin(adminRoleIds, roles);
     }
 
-    /**
-     * Runs a command on one game server for a slash command, and shows its result, or why there is none, in place
-     * of "thinking".
-     */
+    /** Answers a slash command with "thinking", then with the result of a command run on one game server. */
     private void run(SlashCommandInteractionEvent event, String server, String name, String defaultCommand,
             List<String> args) {
         event.deferReply().queue();
-        context.runCommand(server, name, defaultCommand, args).whenComplete((answer, error) -> {
-            String text;
-            if (error != null) {
-                text = DiscordFormats.commandFailed(server, name, error.getMessage());
-            } else {
-                text = DiscordFormats.commandResult(server, name, answer.isOk(), answer.getOutput(),
-                        answer.isTruncated());
+        answer(event, server, name, defaultCommand, args);
+    }
+
+    /**
+     * Runs a command on every game server that is running, for /exec all, and posts each server's result as it
+     * comes in. Says so when no server is running, so "thinking" never stays.
+     */
+    private void runOnAll(SlashCommandInteractionEvent event, String command) {
+        event.deferReply().queue();
+        context.serverList().thenAccept(servers -> {
+            int asked = 0;
+            for (S2CServerEntry server : servers) {
+                if (!DiscordFormats.running(server.getState())) {
+                    continue;
+                }
+                answer(event, server.getId(), "exec", "$args", Collections.singletonList(command));
+                asked++;
             }
-            event.getHook().editOriginal(text).setAllowedMentions(Collections.emptySet()).queue();
+            if (asked == 0) {
+                event.getHook().sendMessage("No game server is running.").queue();
+            }
+        });
+    }
+
+    /**
+     * Runs a command on one game server and posts its result, or why there is none, in a reply that is already
+     * "thinking". The first message posted takes the place of "thinking"; output too long for one message carries
+     * on in the next ones.
+     */
+    private void answer(SlashCommandInteractionEvent event, String server, String name, String defaultCommand,
+            List<String> args) {
+        context.runCommand(server, name, defaultCommand, args).whenComplete((answer, error) -> {
+            List<String> messages;
+            if (error != null) {
+                messages = Collections.singletonList(DiscordFormats.commandFailed(server, name, error.getMessage()));
+            } else {
+                messages = DiscordFormats.commandMessages(server, name, answer.isOk(),
+                        answer.getOutput(), answer.isTruncated());
+            }
+            for (String message : messages) {
+                event.getHook().sendMessage(message).setAllowedMentions(Collections.emptySet()).queue();
+            }
         });
     }
 }

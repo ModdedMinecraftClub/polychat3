@@ -1,6 +1,7 @@
 package club.moddedminecraft.polychat3.server.modules.discord;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -17,6 +18,8 @@ import net.dv8tion.jda.api.utils.MarkdownSanitizer;
 final class DiscordFormats {
     /** The most characters Discord takes in one message. */
     static final int MESSAGE_LIMIT = 2000;
+    /** The most messages one command's output is spread over. */
+    static final int MAX_MESSAGES = 5;
 
     private DiscordFormats() {
     }
@@ -81,28 +84,39 @@ final class DiscordFormats {
     }
 
     /**
-     * The reply when a game server answered a command: a line such as {@code `[A5]` tps:}, or
-     * {@code `[A5]` tps (error):} when the server said it failed, then its output in a code block. Output too long
-     * for one message is cut and marked, as is output the server itself cut. Never longer than Discord's
+     * The reply when a game server answered a command, as the messages to post in order. The first starts with a
+     * line such as {@code `[A5]` tps:}, or {@code `[A5]` tps (error):} when the server said it failed, then the
+     * output in a code block. Output too long for one message carries on in the next ones, each its own code block
+     * and cut between lines where it can be. Past {@link #MAX_MESSAGES} the rest is dropped. The last message says
+     * so when output was dropped, here or by the server itself. No message is longer than Discord's
      * {@link #MESSAGE_LIMIT}.
      */
-    static String commandResult(String server, String name, boolean ok, String output, boolean truncated) {
+    static List<String> commandMessages(String server, String name, boolean ok, String output, boolean truncated) {
         String header = tag(server) + plain(name) + (ok ? ":" : " (error):");
         // Three backticks would close the code block early; trailing line breaks would only add empty lines
         String body = output.replace("```", "'''").replaceAll("\\s+$", "");
         if (body.isEmpty()) {
-            return header + " no output";
+            return Collections.singletonList(header + " no output");
         }
-        String open = "\n```\n";
+        String open = "```\n";
         String close = "\n```";
         String cutNote = "\nAnswer cut short";
-        int room = MESSAGE_LIMIT - header.length() - open.length() - close.length() - cutNote.length();
+        // Every piece leaves room for the header and the note, though only the first and the last carry them
+        int room = MESSAGE_LIMIT - header.length() - 1 - open.length() - close.length() - cutNote.length();
+        List<String> pieces = Chunks.split(body, room);
         boolean cut = truncated;
-        if (body.length() > room) {
-            body = body.substring(0, room);
+        if (pieces.size() > MAX_MESSAGES) {
+            pieces = pieces.subList(0, MAX_MESSAGES);
             cut = true;
         }
-        return header + open + body + close + (cut ? cutNote : "");
+        List<String> messages = new ArrayList<>();
+        for (int i = 0; i < pieces.size(); i++) {
+            // A piece ends with the line break it was cut at, which would show as an empty last line
+            String piece = pieces.get(i).replaceAll("\\s+$", "");
+            String message = (i == 0 ? header + "\n" : "") + open + piece + close;
+            messages.add(i == pieces.size() - 1 && cut ? message + cutNote : message);
+        }
+        return messages;
     }
 
     /** The reply when a command got no answer, for example {@code `[A5]` tps failed: a5 is not connected}. */
@@ -111,7 +125,7 @@ final class DiscordFormats {
     }
 
     /** @return true for a state in which the server's process is up, so its player count means something. */
-    private static boolean running(ServerState state) {
+    static boolean running(ServerState state) {
         return state != ServerState.OFFLINE && state != ServerState.STOPPED && state != ServerState.CRASHED;
     }
 

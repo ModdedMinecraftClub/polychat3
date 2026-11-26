@@ -76,7 +76,10 @@ public class DiscordModule implements Module {
                         Commands.slash("tps", "Show how well a game server keeps up").addOption(OptionType.STRING,
                                 "server", "The server's id, for example a5", true),
                                 Commands.slash("restart", "Restart a game server").addOption(OptionType.STRING,
-                                "server", "The server's id, for example a5", true))
+                                "server", "The server's id, for example a5", true),
+                        Commands.slash("exec", "Run a console command on a game server")
+                                .addOption(OptionType.STRING, "server", "The server's id, for example a5, or all", true)
+                                .addOption(OptionType.STRING, "command", "The command you want to run", true))
                 .queue();
     }
 

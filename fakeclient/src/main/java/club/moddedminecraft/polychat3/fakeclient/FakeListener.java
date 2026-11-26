@@ -58,7 +58,7 @@ final class FakeListener implements MessageListener {
 
     /**
      * Pretends to run the command and answers at once: ok unless the command starts with "fail", so the hub's
-     * failed path can be tried too.
+     * failed path can be tried too. "lines 200" answers with that many lines, to try long output.
      */
     @Override
     public void runCommand(S2CRunCommand message) {
@@ -66,6 +66,13 @@ final class FakeListener implements MessageListener {
         System.out.println("> " + line);
         boolean ok = !line.startsWith("fail");
         String output = ok ? "Fake output of: " + line : "Fake failure of: " + line;
+        if (line.matches("lines \\d{1,5}")) {
+            StringBuilder lines = new StringBuilder();
+            for (int i = 1; i <= Integer.parseInt(line.substring("lines ".length())); i++) {
+                lines.append("Fake line ").append(i).append(" of a long answer\n");
+            }
+            output = lines.toString();
+        }
         session.commandResult(message.getId(), ok, output);
     }
 }
