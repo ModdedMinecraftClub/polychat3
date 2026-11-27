@@ -1,0 +1,154 @@
+package club.moddedminecraft.polychat3.server.modules.discord;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Arrays;
+
+import org.junit.jupiter.api.Test;
+
+import com.google.gson.Gson;
+
+/** Which config files validate() lets through, read from JSON the way the hub reads the real file. */
+class DiscordConfigTest {
+    /** The two keys every config needs, without the closing bracket, so a test can add more. */
+    private static final String REQUIRED = "{\"bot_token\":\"secret-token\",\"chat_channel_id\":\"123456789012345678\"";
+
+    private static DiscordConfig config(String json) {
+        return new Gson().fromJson(json, DiscordConfig.class);
+    }
+
+    @Test
+    void aConfigFromBeforeTheInfoChannelStillPasses() {
+        DiscordConfig config = config(REQUIRED + "}");
+        assertDoesNotThrow(config::validate);
+        assertNull(config.getInfoChannelId());
+        assertFalse(config.hasInfoChannel());
+    }
+
+    @Test
+    void anEmptyInfoChannelIdPasses() {
+        // The default file leaves it empty, which means no info message
+        DiscordConfig config = config(REQUIRED + ",\"info_channel_id\":\"\"}");
+        assertDoesNotThrow(config::validate);
+        assertEquals("", config.getInfoChannelId());
+        assertFalse(config.hasInfoChannel());
+    }
+
+    @Test
+    void anInfoChannelIdOfDigitsPasses() {
+        DiscordConfig config = config(REQUIRED + ",\"info_channel_id\":\"987654321098765432\"}");
+        assertDoesNotThrow(config::validate);
+        assertEquals("987654321098765432", config.getInfoChannelId());
+        assertTrue(config.hasInfoChannel());
+    }
+
+    @Test
+    void anInfoChannelIdThatIsNotDigitsIsRefused() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_channel_id\":\"#info\"}")::validate);
+        assertEquals("info_channel_id must be a channel id, digits only, is #info", refused.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_channel_id\":\" 987654321098765432\"}")::validate);
+    }
+
+    @Test
+    void theInfoChannelMayNotBeTheChatChannel() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_channel_id\":\"123456789012345678\"}")::validate);
+        assertEquals("info_channel_id must not be the chat channel", refused.getMessage());
+    }
+
+    @Test
+    void infoTextIsEmptyWhenTheKeyIsMissing() {
+        DiscordConfig config = config(REQUIRED + "}");
+        assertDoesNotThrow(config::validate);
+        assertTrue(config.getInfoText().isEmpty());
+    }
+
+    @Test
+    void infoTextKeepsItsLinesInOrder() {
+        DiscordConfig config = config(
+                REQUIRED + ",\"info_text\":[\"Welcome\",\"\",\"Rules: <https://example.com>\"]}");
+        assertDoesNotThrow(config::validate);
+        assertEquals(Arrays.asList("Welcome", "", "Rules: <https://example.com>"), config.getInfoText());
+    }
+
+    @Test
+    void aNullLineOfInfoTextIsRefused() {
+        // What a trailing comma in the list leaves behind
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_text\":[\"Welcome\",null]}")::validate);
+        assertEquals("info_text must hold text, has null", refused.getMessage());
+    }
+
+    @Test
+    void infoTextMayFillOneMessageButNotMore() {
+        // Two lines and the line break between them: 1000 + 1 + 999 is exactly the limit
+        String fits = ",\"info_text\":[\"" + repeat('a', 1000) + "\",\"" + repeat('b', 999) + "\"]}";
+        assertDoesNotThrow(config(REQUIRED + fits)::validate);
+        String tooLong = ",\"info_text\":[\"" + repeat('a', 1000) + "\",\"" + repeat('b', 1000) + "\"]}";
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + tooLong)::validate);
+        assertEquals("info_text must be at most 2000 characters in all, is 2001", refused.getMessage());
+    }
+
+    @Test
+    void infoServersAreEmptyWhenTheKeyIsMissing() {
+        DiscordConfig config = config(REQUIRED + "}");
+        assertDoesNotThrow(config::validate);
+        assertTrue(config.getInfoServers().isEmpty());
+    }
+
+    @Test
+    void infoServersKeepTheirOrder() {
+        DiscordConfig config = config(REQUIRED + ",\"info_servers\":[{\"id\":\"gtnh\",\"minecraft\":\"1.7.10\"},"
+                + "{\"id\":\"a5\",\"name\":\"All the Mods 5\"}]}");
+        assertDoesNotThrow(config::validate);
+        assertEquals(2, config.getInfoServers().size());
+        assertEquals("gtnh", config.getInfoServers().get(0).getId());
+        assertEquals("1.7.10", config.getInfoServers().get(0).getMinecraft());
+        assertEquals("a5", config.getInfoServers().get(1).getId());
+        assertEquals("All the Mods 5", config.getInfoServers().get(1).getName());
+    }
+
+    @Test
+    void aNullInfoServerIsRefused() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_servers\":[{\"id\":\"a5\"},null]}")::validate);
+        assertEquals("info_servers must hold servers, has null", refused.getMessage());
+    }
+
+    @Test
+    void anInfoServerWithABadIdIsRefused() {
+        assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_servers\":[{\"id\":\"a5\"},{\"name\":\"No id\"}]}")::validate);
+        assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_servers\":[{\"id\":\"All The Mods\"}]}")::validate);
+    }
+
+    @Test
+    void anInfoServerListedTwiceIsRefused() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_servers\":[{\"id\":\"a5\"},{\"id\":\"gtnh\"},{\"id\":\"a5\"}]}")::validate);
+        assertEquals("info_servers lists a5 twice", refused.getMessage());
+    }
+
+    private static String repeat(char letter, int times) {
+        char[] letters = new char[times];
+        Arrays.fill(letters, letter);
+        return new String(letters);
+    }
+
+    @Test
+    void aMissingTokenOrChatChannelIsRefusedWithoutShowingTheToken() {
+        assertThrows(IllegalArgumentException.class, config("{\"chat_channel_id\":\"1\"}")::validate);
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                config("{\"bot_token\":\"secret-token\",\"chat_channel_id\":\"general\"}")::validate);
+        assertFalse(refused.getMessage().contains("secret-token"));
+    }
+}

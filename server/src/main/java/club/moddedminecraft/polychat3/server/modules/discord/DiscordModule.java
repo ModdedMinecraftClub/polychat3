@@ -2,7 +2,10 @@ package club.moddedminecraft.polychat3.server.modules.discord;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,6 +15,7 @@ import club.moddedminecraft.polychat3.core.payloads.s2c.S2CChatMessage;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CPlayerJoin;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CPlayerLeave;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CRelayed;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerStatus;
 import club.moddedminecraft.polychat3.server.module.Module;
 import club.moddedminecraft.polychat3.server.module.ModuleContext;
@@ -31,6 +35,11 @@ public class DiscordModule implements Module {
     private static final String SERVER_ID = "discord";
     /** The server name Discord's chat carries. */
     private static final String SERVER_NAME = "Discord";
+    /**
+     * How often the info message is checked against the state of the game servers. The check is local; Discord only
+     * hears from the bot when the message changed.
+     */
+    private static final int INFO_REFRESH_SECONDS = 10;
 
     private ModuleContext context;
     private DiscordConfig config;
@@ -38,6 +47,10 @@ public class DiscordModule implements Module {
     private JDA jda;
     /** The Discord channel where game chat and Discord chat meet; null until enable has found it. */
     private TextChannel chatChannel;
+    /** The bot's info message; null when the config names no info channel. */
+    private InfoPanel infoPanel;
+    /** The timer that keeps the info message up to date; null when there is no info message. */
+    private ScheduledFuture<?> infoTimer;
     /** The last state posted for each server, by id, so a repeated status isn't posted twice. Hub thread only. */
     private final Map<String, ServerState> states = new HashMap<>();
 
@@ -68,6 +81,12 @@ public class DiscordModule implements Module {
             throw new IllegalArgumentException("the bot may not send messages in #" + chatChannel.getName());
         }
         LOG.info("Discord chat channel is #{}", chatChannel.getName());
+        if (config.hasInfoChannel()) {
+            infoPanel = new InfoPanel(jda, config.getInfoChannelId());
+            // No game server can have connected yet, so the first message is built from an empty list
+            showInfo(Collections.emptyList());
+            infoTimer = context.every(INFO_REFRESH_SECONDS, TimeUnit.SECONDS, this::refreshInfo);
+        }
         context.onRelayed(this::relayed);
         jda.addEventListener(
                 new DiscordListener(context, SERVER_ID, config.getChatChannelId(), config.getAdminRoleIds()));
@@ -85,6 +104,9 @@ public class DiscordModule implements Module {
 
     @Override
     public void disable() {
+        if (infoTimer != null) {
+            infoTimer.cancel(false);
+        }
         if (jda != null) {
             jda.shutdown();
         }
@@ -120,6 +142,23 @@ public class DiscordModule implements Module {
                 }
             }
         }
+    }
+
+    /**
+     * Asks the hub what it knows about the game servers and, when the answer comes, shows the info message for it.
+     * Run by the info timer, on the hub thread.
+     */
+    private void refreshInfo() {
+        context.serverList().thenAccept(this::showInfo).exceptionally(error -> {
+            // Without this an error while building or sending the message would vanish inside the future
+            LOG.error("Can't refresh the info message", error);
+            return null;
+        });
+    }
+
+    /** Shows the info message for these servers; nothing is sent when it is the same as the one showing. */
+    private void showInfo(List<S2CServerEntry> live) {
+        infoPanel.show(InfoFormats.message(config.getInfoText(), config.getInfoServers(), live));
     }
 
     /** Posts one line in the chat channel. Returns at once: JDA sends it on its own threads. It pings nobody. */

@@ -1,17 +1,25 @@
 package club.moddedminecraft.polychat3.server.modules.discord;
 
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * config/discord.jsonc: the bot's token, the channel where game chat and Discord chat meet, and who may run the
- * commands that change a game server.
+ * config/discord.jsonc: the bot's token, the channel where game chat and Discord chat meet, who may run the
+ * commands that change a game server, and the bot's info message: its channel, its text and the servers it lists.
  */
 public class DiscordConfig {
+    /** The most characters Discord takes as the text of one message, line breaks included. */
+    static final int MAX_INFO_TEXT = 2000;
+
     //These match the exact names in the jsonc config
     private String bot_token;
     private String chat_channel_id;
     private List<String> admin_role_ids;
+    private String info_channel_id;
+    private List<String> info_text;
+    private List<InfoServer> info_servers;
 
     /** The bot's token from the Discord Developer Portal. A secret: never log it or put it in a message. */
     public String getBotToken() {
@@ -35,6 +43,41 @@ public class DiscordConfig {
     }
 
     /**
+     * The id of the Discord channel where the bot keeps its info message up to date. Null or empty when the key is
+     * missing or left empty, and then there is no info message.
+     */
+    public String getInfoChannelId() {
+        return info_channel_id;
+    }
+
+    /** @return true if the config names an info channel, so the bot keeps an info message. */
+    public boolean hasInfoChannel() {
+        return info_channel_id != null && !info_channel_id.isEmpty();
+    }
+
+    /**
+     * The lines of text at the top of the info message, in order. Empty if the key is missing, as in a config file
+     * from before it.
+     */
+    public List<String> getInfoText() {
+        if (info_text == null) {
+            return Collections.emptyList();
+        }
+        return info_text;
+    }
+
+    /**
+     * The game servers the info message lists, in the order to show them. Empty if the key is missing, as in a
+     * config file from before it.
+     */
+    public List<InfoServer> getInfoServers() {
+        if (info_servers == null) {
+            return Collections.emptyList();
+        }
+        return info_servers;
+    }
+
+    /**
      * @throws IllegalArgumentException naming the first setting that is missing or invalid, never showing the token
      */
     public void validate() {
@@ -48,6 +91,35 @@ public class DiscordConfig {
         for (String role : getAdminRoleIds()) {
             if (role == null || !role.matches("\\d+")) {
                 throw new IllegalArgumentException("admin_role_ids must hold role ids, digits only, has " + role);
+            }
+        }
+        if (hasInfoChannel() && !info_channel_id.matches("\\d+")) {
+            throw new IllegalArgumentException(
+                    "info_channel_id must be a channel id, digits only, is " + info_channel_id);
+        }
+        // The bot finds its info message as its own newest message in the channel, so it must post nothing else there
+        if (hasInfoChannel() && info_channel_id.equals(chat_channel_id)) {
+            throw new IllegalArgumentException("info_channel_id must not be the chat channel");
+        }
+        for (String text : getInfoText()) {
+            if (text == null) {
+                throw new IllegalArgumentException("info_text must hold text, has null");
+            }
+        }
+        int length = String.join("\n", getInfoText()).length();
+        if (length > MAX_INFO_TEXT) {
+            throw new IllegalArgumentException(
+                    "info_text must be at most " + MAX_INFO_TEXT + " characters in all, is " + length);
+        }
+        Set<String> listed = new HashSet<>();
+        for (InfoServer server : getInfoServers()) {
+            if (server == null) {
+                throw new IllegalArgumentException("info_servers must hold servers, has null");
+            }
+            server.validate();
+            // add gives false when the set already holds the id
+            if (!listed.add(server.getId())) {
+                throw new IllegalArgumentException("info_servers lists " + server.getId() + " twice");
             }
         }
     }

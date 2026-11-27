@@ -6,5 +6,19 @@
     "chat_channel_id" : "",
     //The ids of the roles whose members may run /restart and /exec, for example ["123456789012345678"].
     //Empty means nobody may. In Discord: Server Settings, Roles, right-click a role, Copy Role ID
-    "admin_role_ids" : []
+    "admin_role_ids" : [],
+    //The id of the channel where the bot keeps its info message up to date. Empty means no info message.
+    //Not the chat channel, and a channel where this bot posts nothing else and nobody runs its commands:
+    //after a restart the bot takes its own newest message there to be the info message and edits it
+    "info_channel_id" : "",
+    //The lines of text at the top of the info message, at most 2000 characters in all, for example
+    //["Welcome to our servers.", "Rules: <https://example.com/rules>"]. Discord formatting works.
+    //A link inside < > shows no preview
+    "info_text" : [],
+    //The game servers the info message lists, in this order. Only "id" is needed: the id the server connects with.
+    //"name" and "address" default to what the server itself reports. Put servers of the same "minecraft"
+    //version next to each other: each run of them gets one heading. For example
+    //[{"id": "a5", "name": "All the Mods 5", "address": "a5.example.com", "minecraft": "1.15.2",
+    //  "pack_version": "1.56", "note": "Resets every three months"}]
+    "info_servers" : []
 }

@@ -158,7 +158,7 @@ final class DiscordFormats {
     }
 
     /** Text from the game with Discord's formatting characters escaped, so it shows as typed. */
-    private static String plain(String text) {
+    static String plain(String text) {
         return MarkdownSanitizer.escape(text);
     }
 }

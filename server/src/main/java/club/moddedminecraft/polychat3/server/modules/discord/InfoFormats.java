@@ -1,0 +1,230 @@
+package club.moddedminecraft.polychat3.server.modules.discord;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
+import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
+
+import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
+import net.dv8tion.jda.api.utils.messages.MessageCreateData;
+
+/** Builds the bot's info message from what the config says and what the hub knows about the game servers. */
+final class InfoFormats {
+    /** What the info message says while the config gives it no text. Discord refuses an empty message. */
+    static final String NO_TEXT = "No information yet.";
+    /** The title of the embed that holds the list of servers. */
+    static final String EMBED_TITLE = "Servers";
+
+    // The dots before a server's state. Written as escapes so the file reads the same in any encoding
+    /** Green circle emoji. */
+    static final String GREEN = "\uD83D\uDFE2";
+    /** Yellow circle emoji. */
+    static final String YELLOW = "\uD83D\uDFE1";
+    /** Orange circle emoji. */
+    static final String ORANGE = "\uD83D\uDFE0";
+    /** Red circle emoji. */
+    static final String RED = "\uD83D\uDD34";
+    /** White circle emoji. A black one can't be seen on Discord's dark theme. */
+    static final String WHITE = "\u26AA";
+    /** What stands between two facts on one line: a middle dot with a space on each side. */
+    static final String SEP = " \u00B7 ";
+    /** What stands before a heading in the list of servers, to make it bold and underlined. */
+    static final String HEADING_START = "__**";
+    /** What stands after a heading in the list of servers, closing {@link #HEADING_START}. */
+    static final String HEADING_END = "**__";
+    /** The most characters Discord takes as an embed's description, where the list of servers goes. */
+    static final int MAX_LIST = 4096;
+    /** Ends a list that had to be cut. */
+    static final String ELLIPSIS = "\u2026";
+
+    private InfoFormats() {
+    }
+
+    /**
+     * The info message: the config's lines of text, one under the other, and under them an embed with the list of
+     * servers when the config lists any. With no text and no server it says {@link #NO_TEXT}. It pings nobody.
+     *
+     * @param text the lines from info_text, already checked to fit in one message.
+     * @param listed the servers from info_servers, in the order to show them.
+     * @param live every server the hub has heard from since it started, in any state.
+     */
+    static MessageCreateData message(List<String> text, List<InfoServer> listed, List<S2CServerEntry> live) {
+        String content = String.join("\n", text);
+        String list = list(listed, live);
+        if (content.trim().isEmpty() && list.isEmpty()) {
+            content = NO_TEXT;
+        }
+        // The text may name a role or a person, but posting it must ping nobody
+        MessageCreateBuilder message = new MessageCreateBuilder().setContent(content)
+                .setAllowedMentions(Collections.emptySet());
+        if (!list.isEmpty()) {
+            message.setEmbeds(new EmbedBuilder().setTitle(EMBED_TITLE).setDescription(list).build());
+        }
+        return message.build();
+    }
+
+    /**
+     * What the info message says about one server, as two to four lines: its name and pack version; its state, with
+     * the player count while it is up and the address when there is one; the players' names when someone is on;
+     * the note when the config gives one.
+     *
+     * @param listed the server's entry in the config.
+     * @param live the server's entry from the hub, or null if the hub hasn't heard from it since it started.
+     * @param names false to leave out the line of players' names.
+     */
+    static String server(InfoServer listed, S2CServerEntry live, boolean names) {
+        StringBuilder text = new StringBuilder();
+        // Line 1: the name in bold, then the pack version when the config gives one
+        text.append("**").append(name(listed, live)).append("**");
+        if (!listed.getPackVersion().isEmpty()) {
+            text.append(" v").append(listed.getPackVersion());
+        }
+        // Line 2: the state, then the player count while the server is up, then the address when there is one
+        text.append('\n').append(state(live));
+        boolean up = live != null && DiscordFormats.running(live.getState());
+        if (up) {
+            text.append(SEP).append(live.getPlayers().size()).append('/').append(live.getMaxPlayers())
+                    .append(" players");
+        }
+        String address = address(listed, live);
+        // Between backticks, so it shows as code and is easy to copy
+        if (!address.equals("")) {
+            text.append(SEP).append('`').append(address).append('`');
+        }
+        // Line 3: who is on, when someone is
+        if (names && up && !live.getPlayers().isEmpty()) {
+            text.append('\n').append(names(live));
+        }
+        // Line 4: the note, when the config gives one
+        if (!listed.getNote().equals("")) {
+            text.append('\n').append(listed.getNote());
+        }
+        return text.toString();
+    }
+
+    /**
+     * The list of servers as it goes in the info message: {@link #servers} with the players' names, or without
+     * them when that is too long for Discord, so the counts stay. A list still too long is cut at
+     * {@link #MAX_LIST}.
+     */
+    static String list(List<InfoServer> listed, List<S2CServerEntry> live) {
+        String list = servers(listed, live, true);
+        if (list.length() > MAX_LIST) {
+            list = servers(listed, live, false);
+        }
+        if (list.length() > MAX_LIST) {
+            list = list.substring(0, MAX_LIST - 1) + ELLIPSIS;
+        }
+        return list;
+    }
+
+    /**
+     * The list of servers for the info message: every listed server's lines, in the config's order, with an empty
+     * line between two servers. A heading such as {@code Minecraft 1.21.1} stands above each run of servers with
+     * the same Minecraft version. Empty when the config lists no server.
+     *
+     * @param listed the servers from the config, in the order to show them.
+     * @param live every server the hub has heard from since it started, in any state.
+     * @param names false to leave out the lines of players' names, which makes a long list shorter.
+     */
+    static String servers(List<InfoServer> listed, List<S2CServerEntry> live, boolean names) {
+        StringBuilder text = new StringBuilder();
+        // The Minecraft version of the server before this one, so a heading is added only when it changes
+        String previous = "";
+        for (InfoServer server : listed) {
+            String version = server.getMinecraft();
+            // A new run of servers starts here: its heading
+            if (!version.equals("") && !version.equals(previous)) {
+                text.append(HEADING_START).append("Minecraft ").append(version).append(HEADING_END).append('\n');
+            }
+            // Two line breaks leave an empty line before the next server
+            text.append(server(server, find(live, server.getId()), names)).append("\n\n");
+            previous = version;
+        }
+        // The last server's two line breaks aren't wanted at the very end
+        return text.toString().trim();
+    }
+
+    /** The name to show: the config's, else the one the server itself reports, else its id in capitals. */
+    static String name(InfoServer listed, S2CServerEntry live) {
+        if (!listed.getName().isEmpty()) {
+            return listed.getName();
+        }
+        if (live != null && live.getName() != null && !live.getName().isEmpty()) {
+            return DiscordFormats.plain(live.getName());
+        }
+        return listed.getId().toUpperCase(Locale.ROOT);
+    }
+
+    /** The address to show: the config's, else the one the server itself reports, else empty. */
+    static String address(InfoServer listed, S2CServerEntry live) {
+        if (!listed.getAddress().isEmpty()) {
+            return listed.getAddress();
+        }
+        if (live != null && live.getAddress() != null) {
+            // A backtick would end the code span the address is shown in
+            return live.getAddress().replace("`", "");
+        }
+        return "";
+    }
+
+    /** The names of the players on a server, in the hub's order, with commas between them. */
+    static String names(S2CServerEntry live) {
+        List<String> names = new ArrayList<>();
+        for (PlayerInfo player : live.getPlayers()) {
+            names.add(DiscordFormats.plain(player.getName()));
+        }
+        return String.join(", ", names);
+    }
+
+    /**
+     * Finds one server in what the hub knows about the game servers.
+     *
+     * @param live every server the hub has heard from since it started, in any state.
+     * @param id the id of the server wanted.
+     * @return that server's entry, or null if the hub hasn't heard from it since it started.
+     */
+    static S2CServerEntry find(List<S2CServerEntry> live, String id) {
+        for (S2CServerEntry entry : live) {
+            if (entry.getId().equals(id)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A server's state as a coloured dot and a word, for example a green dot and "online". The word is always
+     * there, so nobody has to tell the dots apart by colour.
+     *
+     * @param live the server's entry from the hub, or null if the hub hasn't heard from it since it started.
+     */
+    static String state(S2CServerEntry live) {
+        if (live == null) {
+            return WHITE + " not connected";
+        }
+        switch (live.getState()) {
+            case STARTED:
+                return GREEN + " online";
+            case STARTING:
+                return YELLOW + " starting";
+            case STOPPING:
+                return YELLOW + " stopping";
+            case UNRESPONSIVE:
+                return ORANGE + " not responding";
+            case STOPPED:
+                return RED + " stopped";
+            case CRASHED:
+                return RED + " crashed";
+            case OFFLINE:
+                return RED + " offline";
+            default:
+                // A state added to the protocol later still shows something
+                return WHITE + " " + live.getState().name().toLowerCase(Locale.ROOT);
+        }
+    }
+}
