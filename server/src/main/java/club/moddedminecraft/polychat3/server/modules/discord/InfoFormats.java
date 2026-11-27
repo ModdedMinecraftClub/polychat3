@@ -4,11 +4,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 
 import net.dv8tion.jda.api.EmbedBuilder;
+import net.dv8tion.jda.api.components.actionrow.ActionRow;
+import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 
@@ -46,15 +49,19 @@ final class InfoFormats {
 
     /**
      * The info message: the config's lines of text, one under the other, and under them an embed with the list of
-     * servers when the config lists any. With no text and no server it says {@link #NO_TEXT}. It pings nobody.
+     * servers when the config lists any, and under that the config's link buttons. With no text and no server it
+     * says {@link #NO_TEXT}. It pings nobody.
      *
      * @param text the lines from info_text, already checked to fit in one message.
      * @param listed the servers from info_servers, in the order to show them.
      * @param live every server the hub has heard from since it started, in any state.
+     * @param downSince when each server that is down went down, by id, in seconds since the start of 1970.
+     * @param links the buttons from info_links, in the order to show them; they go under the message, five to a row.
      */
-    static MessageCreateData message(List<String> text, List<InfoServer> listed, List<S2CServerEntry> live) {
+    static MessageCreateData message(List<String> text, List<InfoServer> listed, List<S2CServerEntry> live,
+            Map<String, Long> downSince, List<InfoLink> links) {
         String content = String.join("\n", text);
-        String list = list(listed, live);
+        String list = list(listed, live, downSince);
         if (content.trim().isEmpty() && list.isEmpty()) {
             content = NO_TEXT;
         }
@@ -64,31 +71,55 @@ final class InfoFormats {
         if (!list.isEmpty()) {
             message.setEmbeds(new EmbedBuilder().setTitle(EMBED_TITLE).setDescription(list).build());
         }
+        // Discord refuses a row with no button in it, so with no link there are no rows at all
+        if (!links.isEmpty()) {
+            // partitionOf cuts the buttons into rows of five, the most Discord takes in one row
+            message.setComponents(ActionRow.partitionOf(buttons(links)));
+        }
         return message.build();
     }
 
     /**
+     * The config's links as buttons, in the config's order. A link button only opens its web page; the bot hears
+     * nothing when someone presses it.
+     */
+    static List<Button> buttons(List<InfoLink> links) {
+        List<Button> buttons = new ArrayList<>();
+
+        for (InfoLink link : links) {
+            buttons.add(Button.link(link.getUrl(), link.getLabel()));
+        }
+        return buttons;
+    }
+
+    /**
      * What the info message says about one server, as two to four lines: its name and pack version; its state, with
-     * the player count while it is up and the address when there is one; the players' names when someone is on;
-     * the note when the config gives one.
+     * the player count while it is up, how long ago it went down when that is known, and the address when there is
+     * one; the players' names when someone is on; the note when the config gives one.
      *
      * @param listed the server's entry in the config.
      * @param live the server's entry from the hub, or null if the hub hasn't heard from it since it started.
      * @param names false to leave out the line of players' names.
+     * @param since when the server went down, in seconds since the start of 1970, or null when that isn't known. A
+     *        server the hub hasn't heard from has no such time.
      */
-    static String server(InfoServer listed, S2CServerEntry live, boolean names) {
+    static String server(InfoServer listed, S2CServerEntry live, boolean names, Long since) {
         StringBuilder text = new StringBuilder();
         // Line 1: the name in bold, then the pack version when the config gives one
         text.append("**").append(name(listed, live)).append("**");
         if (!listed.getPackVersion().isEmpty()) {
             text.append(" v").append(listed.getPackVersion());
         }
-        // Line 2: the state, then the player count while the server is up, then the address when there is one
+        // Line 2: the state, then the player count while the server is up or when it went down, then the address
         text.append('\n').append(state(live));
         boolean up = live != null && DiscordFormats.running(live.getState());
         if (up) {
             text.append(SEP).append(live.getPlayers().size()).append('/').append(live.getMaxPlayers())
                     .append(" players");
+        }
+        // When it went down, as a timestamp Discord shows as "5 minutes ago" and keeps counting by itself
+        if (!up && since != null) {
+            text.append(SEP).append("<t:").append(since).append(":R>");
         }
         String address = address(listed, live);
         // Between backticks, so it shows as code and is easy to copy
@@ -111,10 +142,10 @@ final class InfoFormats {
      * them when that is too long for Discord, so the counts stay. A list still too long is cut at
      * {@link #MAX_LIST}.
      */
-    static String list(List<InfoServer> listed, List<S2CServerEntry> live) {
-        String list = servers(listed, live, true);
+    static String list(List<InfoServer> listed, List<S2CServerEntry> live, Map<String, Long> downSince) {
+        String list = servers(listed, live, true, downSince);
         if (list.length() > MAX_LIST) {
-            list = servers(listed, live, false);
+            list = servers(listed, live, false, downSince);
         }
         if (list.length() > MAX_LIST) {
             list = list.substring(0, MAX_LIST - 1) + ELLIPSIS;
@@ -130,8 +161,10 @@ final class InfoFormats {
      * @param listed the servers from the config, in the order to show them.
      * @param live every server the hub has heard from since it started, in any state.
      * @param names false to leave out the lines of players' names, which makes a long list shorter.
+     * @param downSince when each server that is down went down, by id, in seconds since the start of 1970.
      */
-    static String servers(List<InfoServer> listed, List<S2CServerEntry> live, boolean names) {
+    static String servers(List<InfoServer> listed, List<S2CServerEntry> live, boolean names,
+            Map<String, Long> downSince) {
         StringBuilder text = new StringBuilder();
         // The Minecraft version of the server before this one, so a heading is added only when it changes
         String previous = "";
@@ -142,7 +175,9 @@ final class InfoFormats {
                 text.append(HEADING_START).append("Minecraft ").append(version).append(HEADING_END).append('\n');
             }
             // Two line breaks leave an empty line before the next server
-            text.append(server(server, find(live, server.getId()), names)).append("\n\n");
+            // The map gives null for a server with no time noted
+            Long since = downSince.get(server.getId());
+            text.append(server(server, find(live, server.getId()), names, since)).append("\n\n");
             previous = version;
         }
         // The last server's two line breaks aren't wanted at the very end

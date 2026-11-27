@@ -138,6 +138,57 @@ class DiscordConfigTest {
         assertEquals("info_servers lists a5 twice", refused.getMessage());
     }
 
+    @Test
+    void infoLinksAreEmptyWhenTheKeyIsMissing() {
+        DiscordConfig config = config(REQUIRED + "}");
+        assertDoesNotThrow(config::validate);
+        assertTrue(config.getInfoLinks().isEmpty());
+    }
+
+    @Test
+    void infoLinksKeepTheirOrder() {
+        DiscordConfig config = config(REQUIRED + ",\"info_links\":[{\"label\":\"Rules\","
+                + "\"url\":\"https://example.com/rules\"},{\"label\":\"Website\",\"url\":\"https://example.com\"}]}");
+        assertDoesNotThrow(config::validate);
+        assertEquals(2, config.getInfoLinks().size());
+        assertEquals("Rules", config.getInfoLinks().get(0).getLabel());
+        assertEquals("https://example.com/rules", config.getInfoLinks().get(0).getUrl());
+        assertEquals("Website", config.getInfoLinks().get(1).getLabel());
+    }
+
+    @Test
+    void aNullInfoLinkIsRefused() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, config(REQUIRED
+                + ",\"info_links\":[{\"label\":\"Rules\",\"url\":\"https://example.com\"},null]}")::validate);
+        assertEquals("info_links must hold links, has null", refused.getMessage());
+    }
+
+    @Test
+    void anInfoLinkThatIsNotValidIsRefused() {
+        assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_links\":[{\"label\":\"Rules\"}]}")::validate);
+        assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"info_links\":[{\"label\":\"Rules\",\"url\":\"example.com\"}]}")::validate);
+    }
+
+    /** A config with this many valid links. */
+    private static DiscordConfig withLinks(int count) {
+        StringBuilder links = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            links.append(i == 0 ? "" : ",").append("{\"label\":\"Link ").append(i)
+                    .append("\",\"url\":\"https://example.com/").append(i).append("\"}");
+        }
+        return config(REQUIRED + ",\"info_links\":[" + links + "]}");
+    }
+
+    @Test
+    void infoLinksMayFillFiveRowsOfButtonsButNotMore() {
+        assertDoesNotThrow(withLinks(DiscordConfig.MAX_INFO_LINKS)::validate);
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                withLinks(DiscordConfig.MAX_INFO_LINKS + 1)::validate);
+        assertEquals("info_links must hold at most 25 links, has 26", refused.getMessage());
+    }
+
     private static String repeat(char letter, int times) {
         char[] letters = new char[times];
         Arrays.fill(letters, letter);

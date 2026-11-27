@@ -7,11 +7,14 @@ import java.util.Set;
 
 /**
  * config/discord.jsonc: the bot's token, the channel where game chat and Discord chat meet, who may run the
- * commands that change a game server, and the bot's info message: its channel, its text and the servers it lists.
+ * commands that change a game server, and the bot's info message: its channel, its text, the servers it lists
+ * and its link buttons.
  */
 public class DiscordConfig {
     /** The most characters Discord takes as the text of one message, line breaks included. */
     static final int MAX_INFO_TEXT = 2000;
+    /** The most buttons Discord takes under one message: five rows of five. */
+    static final int MAX_INFO_LINKS = 25;
 
     //These match the exact names in the jsonc config
     private String bot_token;
@@ -20,6 +23,7 @@ public class DiscordConfig {
     private String info_channel_id;
     private List<String> info_text;
     private List<InfoServer> info_servers;
+    private List<InfoLink> info_links;
 
     /** The bot's token from the Discord Developer Portal. A secret: never log it or put it in a message. */
     public String getBotToken() {
@@ -78,6 +82,17 @@ public class DiscordConfig {
     }
 
     /**
+     * The buttons under the info message that each open a web page, in the order to show them. Empty if the key is
+     * missing, as in a config file from before it.
+     */
+    public List<InfoLink> getInfoLinks() {
+        if (info_links == null) {
+            return Collections.emptyList();
+        }
+        return info_links;
+    }
+
+    /**
      * @throws IllegalArgumentException naming the first setting that is missing or invalid, never showing the token
      */
     public void validate() {
@@ -121,6 +136,16 @@ public class DiscordConfig {
             if (!listed.add(server.getId())) {
                 throw new IllegalArgumentException("info_servers lists " + server.getId() + " twice");
             }
+        }
+        if (getInfoLinks().size() > MAX_INFO_LINKS) {
+            throw new IllegalArgumentException(
+                    "info_links must hold at most " + MAX_INFO_LINKS + " links, has " + getInfoLinks().size());
+        }
+        for (InfoLink link : getInfoLinks()) {
+            if (link == null) {
+                throw new IllegalArgumentException("info_links must hold links, has null");
+            }
+            link.validate();
         }
     }
 }

@@ -10,8 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -21,13 +23,20 @@ import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.ServerState;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 
+import net.dv8tion.jda.api.components.buttons.Button;
+import net.dv8tion.jda.api.components.buttons.ButtonStyle;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 
 /** What the info message says for a given config. */
 class InfoFormatsTest {
+    /** No server has a time noted for when it went down. */
+    private static final Map<String, Long> NO_TIMES = Collections.emptyMap();
+    /** The config gives no link buttons. */
+    private static final List<InfoLink> NO_LINKS = Collections.emptyList();
+
     /** The info message for a config with these lines of text and no listed server. */
     private static MessageCreateData textOnly(List<String> text) {
-        return InfoFormats.message(text, Collections.emptyList(), Collections.emptyList());
+        return InfoFormats.message(text, Collections.emptyList(), Collections.emptyList(), NO_TIMES, NO_LINKS);
     }
 
     @Test
@@ -77,7 +86,7 @@ class InfoFormatsTest {
                 + "`play.example.com`\n"
                 + "Steve, Alex\n"
                 + "Resets every three months",
-                InfoFormats.server(listed(A5), entry("a5", ServerState.STARTED, "Steve", "Alex"), true));
+                InfoFormats.server(listed(A5), entry("a5", ServerState.STARTED, "Steve", "Alex"), true, null));
     }
 
     @Test
@@ -86,7 +95,7 @@ class InfoFormatsTest {
                 + InfoFormats.GREEN + " online" + InfoFormats.SEP + "0/40 players" + InfoFormats.SEP
                 + "`play.example.com`\n"
                 + "Resets every three months",
-                InfoFormats.server(listed(A5), entry("a5", ServerState.STARTED), true));
+                InfoFormats.server(listed(A5), entry("a5", ServerState.STARTED), true, null));
     }
 
     @Test
@@ -94,11 +103,51 @@ class InfoFormatsTest {
         assertEquals("**All the Mods 5** v1.56\n"
                 + InfoFormats.RED + " offline" + InfoFormats.SEP + "`play.example.com`\n"
                 + "Resets every three months",
-                InfoFormats.server(listed(A5), entry("a5", ServerState.OFFLINE), true));
+                InfoFormats.server(listed(A5), entry("a5", ServerState.OFFLINE), true, null));
         assertEquals("**All the Mods 5** v1.56\n"
                 + InfoFormats.RED + " crashed" + InfoFormats.SEP + "`play.example.com`\n"
                 + "Resets every three months",
-                InfoFormats.server(listed(A5), entry("a5", ServerState.CRASHED), true));
+                InfoFormats.server(listed(A5), entry("a5", ServerState.CRASHED), true, null));
+    }
+
+    @Test
+    void aServerThatIsDownShowsWhenItWentDownBeforeItsAddress() {
+        assertEquals("**All the Mods 5** v1.56\n"
+                + InfoFormats.RED + " offline" + InfoFormats.SEP + "<t:1764259200:R>" + InfoFormats.SEP
+                + "`play.example.com`\n"
+                + "Resets every three months",
+                InfoFormats.server(listed(A5), entry("a5", ServerState.OFFLINE), true, 1764259200L));
+        // With no address the time ends the line
+        assertEquals("**A5**\n" + InfoFormats.RED + " crashed" + InfoFormats.SEP + "<t:60:R>",
+                InfoFormats.server(listed("{\"id\":\"a5\",\"address\":\"\"}"),
+                        new S2CServerEntry("a5", "", "yellow", null, 40, ServerState.CRASHED,
+                                Collections.emptyList()),
+                        true, 60L));
+    }
+
+    @Test
+    void aServerThatIsUpShowsNoTimeEvenWhenOneIsGiven() {
+        String up = InfoFormats.server(listed(A5), entry("a5", ServerState.STARTED, "Steve"), true, null);
+        assertEquals(up, InfoFormats.server(listed(A5), entry("a5", ServerState.STARTED, "Steve"), true, 60L));
+        // A server that doesn't respond hasn't gone down
+        String quiet = InfoFormats.server(listed(A5), entry("a5", ServerState.UNRESPONSIVE), true, null);
+        assertEquals(quiet, InfoFormats.server(listed(A5), entry("a5", ServerState.UNRESPONSIVE), true, 60L));
+    }
+
+    @Test
+    void eachServerInTheListShowsItsOwnTime() {
+        List<InfoServer> listed = Arrays.asList(listed("{\"id\":\"a5\"}"), listed("{\"id\":\"gtnh\"}"),
+                listed("{\"id\":\"moni\"}"));
+        List<S2CServerEntry> live = Arrays.asList(entry("a5", ServerState.OFFLINE),
+                entry("gtnh", ServerState.CRASHED), entry("moni", ServerState.STOPPED));
+        Map<String, Long> downSince = new HashMap<>();
+        downSince.put("a5", 100L);
+        downSince.put("gtnh", 200L);
+        // moni has no time noted, so it shows none
+        assertEquals(InfoFormats.server(listed.get(0), live.get(0), true, 100L) + "\n\n"
+                + InfoFormats.server(listed.get(1), live.get(1), true, 200L) + "\n\n"
+                + InfoFormats.server(listed.get(2), live.get(2), true, null),
+                InfoFormats.servers(listed, live, true, downSince));
     }
 
     @Test
@@ -106,18 +155,18 @@ class InfoFormatsTest {
         assertEquals("**All the Mods 5** v1.56\n"
                 + InfoFormats.WHITE + " not connected" + InfoFormats.SEP + "`play.example.com`\n"
                 + "Resets every three months",
-                InfoFormats.server(listed(A5), null, true));
+                InfoFormats.server(listed(A5), null, true, null));
     }
 
     @Test
     void anEntryWithOnlyAnIdShowsTwoLines() {
         assertEquals("**A5**\n" + InfoFormats.WHITE + " not connected",
-                InfoFormats.server(listed("{\"id\":\"a5\"}"), null, true));
+                InfoFormats.server(listed("{\"id\":\"a5\"}"), null, true, null));
         // The name, address and limit then come from the server itself
         assertEquals("**Name of a5**\n"
                 + InfoFormats.YELLOW + " starting" + InfoFormats.SEP + "0/40 players" + InfoFormats.SEP
                 + "`a5.example.com`",
-                InfoFormats.server(listed("{\"id\":\"a5\"}"), entry("a5", ServerState.STARTING), true));
+                InfoFormats.server(listed("{\"id\":\"a5\"}"), entry("a5", ServerState.STARTING), true, null));
     }
 
     /** What server() says about a listed server with only an id that the hub hasn't heard from. */
@@ -131,9 +180,9 @@ class InfoFormatsTest {
 
     @Test
     void noListedServerGivesAnEmptyList() {
-        assertEquals("", InfoFormats.servers(Collections.emptyList(), Collections.emptyList(), true));
+        assertEquals("", InfoFormats.servers(Collections.emptyList(), Collections.emptyList(), true, NO_TIMES));
         assertEquals("", InfoFormats.servers(Collections.emptyList(),
-                Collections.singletonList(entry("a5", ServerState.STARTED)), true));
+                Collections.singletonList(entry("a5", ServerState.STARTED)), true, NO_TIMES));
     }
 
     @Test
@@ -141,7 +190,7 @@ class InfoFormatsTest {
         List<InfoServer> listed = Arrays.asList(listed("{\"id\":\"atm10\",\"minecraft\":\"1.21.1\"}"),
                 listed("{\"id\":\"moni\",\"minecraft\":\"1.21.1\"}"));
         assertEquals(heading("1.21.1") + notConnected("atm10") + "\n\n" + notConnected("moni"),
-                InfoFormats.servers(listed, Collections.emptyList(), true));
+                InfoFormats.servers(listed, Collections.emptyList(), true, NO_TIMES));
     }
 
     @Test
@@ -153,7 +202,7 @@ class InfoFormatsTest {
         assertEquals(heading("1.21.1") + notConnected("atm10") + "\n\n"
                 + heading("1.19.2") + notConnected("stacia") + "\n\n" + notConnected("e2e") + "\n\n"
                 + heading("1.7.10") + notConnected("gtnh"),
-                InfoFormats.servers(listed, Collections.emptyList(), true));
+                InfoFormats.servers(listed, Collections.emptyList(), true, NO_TIMES));
     }
 
     @Test
@@ -163,14 +212,14 @@ class InfoFormatsTest {
                 listed("{\"id\":\"moni\",\"minecraft\":\"1.21.1\",\"pack_version\":\"0.13\"}"));
         assertEquals(heading("1.21.1") + "**ATM10** v5.4\n" + InfoFormats.WHITE + " not connected\n\n"
                 + "**MONI** v0.13\n" + InfoFormats.WHITE + " not connected",
-                InfoFormats.servers(listed, Collections.emptyList(), true));
+                InfoFormats.servers(listed, Collections.emptyList(), true, NO_TIMES));
     }
 
     @Test
     void serversWithoutAVersionGetNoHeading() {
         List<InfoServer> listed = Arrays.asList(listed("{\"id\":\"lobby\"}"), listed("{\"id\":\"hub\"}"));
         assertEquals(notConnected("lobby") + "\n\n" + notConnected("hub"),
-                InfoFormats.servers(listed, Collections.emptyList(), true));
+                InfoFormats.servers(listed, Collections.emptyList(), true, NO_TIMES));
     }
 
     @Test
@@ -179,9 +228,9 @@ class InfoFormatsTest {
         // The hub's order differs from the config's, and it knows a server the config doesn't list
         List<S2CServerEntry> live = Arrays.asList(entry("gtnh", ServerState.STARTED, "Steve"),
                 entry("test", ServerState.STARTED), entry("a5", ServerState.OFFLINE));
-        assertEquals(InfoFormats.server(listed.get(0), live.get(2), true) + "\n\n"
-                + InfoFormats.server(listed.get(1), live.get(0), true),
-                InfoFormats.servers(listed, live, true));
+        assertEquals(InfoFormats.server(listed.get(0), live.get(2), true, null) + "\n\n"
+                + InfoFormats.server(listed.get(1), live.get(0), true, null),
+                InfoFormats.servers(listed, live, true, NO_TIMES));
     }
 
     @Test
@@ -190,7 +239,7 @@ class InfoFormatsTest {
                 + InfoFormats.GREEN + " online" + InfoFormats.SEP + "2/40 players" + InfoFormats.SEP
                 + "`play.example.com`\n"
                 + "Resets every three months",
-                InfoFormats.server(listed(A5), entry("a5", ServerState.STARTED, "Steve", "Alex"), false));
+                InfoFormats.server(listed(A5), entry("a5", ServerState.STARTED, "Steve", "Alex"), false, null));
     }
 
     /** Adds forty servers to listed and gives them twenty-five players each: too long with the names. */
@@ -209,17 +258,17 @@ class InfoFormatsTest {
     void aListThatFitsKeepsTheNames() {
         List<InfoServer> listed = Collections.singletonList(listed("{\"id\":\"a5\"}"));
         List<S2CServerEntry> live = Collections.singletonList(entry("a5", ServerState.STARTED, "Steve"));
-        assertEquals(InfoFormats.servers(listed, live, true), InfoFormats.list(listed, live));
-        assertTrue(InfoFormats.list(listed, live).contains("Steve"));
+        assertEquals(InfoFormats.servers(listed, live, true, NO_TIMES), InfoFormats.list(listed, live, NO_TIMES));
+        assertTrue(InfoFormats.list(listed, live, NO_TIMES).contains("Steve"));
     }
 
     @Test
     void aListTooLongForDiscordDropsTheNamesAndKeepsTheCounts() {
         List<InfoServer> listed = new ArrayList<>();
         List<S2CServerEntry> live = busy(listed);
-        assertTrue(InfoFormats.servers(listed, live, true).length() > InfoFormats.MAX_LIST);
-        String list = InfoFormats.list(listed, live);
-        assertEquals(InfoFormats.servers(listed, live, false), list);
+        assertTrue(InfoFormats.servers(listed, live, true, NO_TIMES).length() > InfoFormats.MAX_LIST);
+        String list = InfoFormats.list(listed, live, NO_TIMES);
+        assertEquals(InfoFormats.servers(listed, live, false, NO_TIMES), list);
         assertTrue(list.length() <= InfoFormats.MAX_LIST);
         assertTrue(list.contains("25/40 players"));
         assertFalse(list.contains("SixteenLetterName"));
@@ -231,7 +280,7 @@ class InfoFormatsTest {
         for (int i = 0; i < 200; i++) {
             listed.add(listed("{\"id\":\"s" + i + "\",\"note\":\"A note that takes up some room\"}"));
         }
-        String list = InfoFormats.list(listed, Collections.emptyList());
+        String list = InfoFormats.list(listed, Collections.emptyList(), NO_TIMES);
         assertEquals(InfoFormats.MAX_LIST, list.length());
         assertTrue(list.endsWith(InfoFormats.ELLIPSIS));
     }
@@ -309,18 +358,20 @@ class InfoFormatsTest {
     void theListOfServersGoesInAnEmbedUnderTheText() {
         List<InfoServer> listed = Arrays.asList(listed(A5), listed("{\"id\":\"gtnh\"}"));
         List<S2CServerEntry> live = Collections.singletonList(entry("a5", ServerState.STARTED, "Steve"));
-        MessageCreateData message = InfoFormats.message(Collections.singletonList("Welcome"), listed, live);
+        MessageCreateData message = InfoFormats.message(Collections.singletonList("Welcome"), listed, live,
+                NO_TIMES, NO_LINKS);
         assertEquals("Welcome", message.getContent());
         assertEquals(1, message.getEmbeds().size());
         assertEquals(InfoFormats.EMBED_TITLE, message.getEmbeds().get(0).getTitle());
-        assertEquals(InfoFormats.list(listed, live), message.getEmbeds().get(0).getDescription());
+        assertEquals(InfoFormats.list(listed, live, NO_TIMES), message.getEmbeds().get(0).getDescription());
         assertTrue(message.getAllowedMentions().isEmpty());
     }
 
     @Test
     void withNoListedServerThereIsNoEmbed() {
         MessageCreateData message = InfoFormats.message(Collections.singletonList("Welcome"),
-                Collections.emptyList(), Collections.singletonList(entry("a5", ServerState.STARTED)));
+                Collections.emptyList(), Collections.singletonList(entry("a5", ServerState.STARTED)), NO_TIMES,
+                NO_LINKS);
         assertEquals("Welcome", message.getContent());
         assertTrue(message.getEmbeds().isEmpty());
     }
@@ -328,7 +379,7 @@ class InfoFormatsTest {
     @Test
     void aListWithoutTextNeedsNoPlaceholder() {
         MessageCreateData message = InfoFormats.message(Collections.emptyList(),
-                Collections.singletonList(listed("{\"id\":\"a5\"}")), Collections.emptyList());
+                Collections.singletonList(listed("{\"id\":\"a5\"}")), Collections.emptyList(), NO_TIMES, NO_LINKS);
         assertEquals("", message.getContent());
         assertEquals(1, message.getEmbeds().size());
     }
@@ -342,26 +393,106 @@ class InfoFormatsTest {
     void theSameInputBuiltTwiceComparesEqualSoNothingIsSentAgain() {
         List<String> text = Collections.singletonList("Welcome");
         List<InfoServer> listed = Arrays.asList(listed(A5), listed("{\"id\":\"gtnh\"}"));
-        assertEquals(key(InfoFormats.message(text, listed, Arrays.asList(entry("a5", ServerState.STARTED, "Steve")))),
-                key(InfoFormats.message(text, listed, Arrays.asList(entry("a5", ServerState.STARTED, "Steve")))));
-        assertEquals(key(InfoFormats.message(text, listed, Collections.emptyList())),
-                key(InfoFormats.message(text, listed, Collections.emptyList())));
+        assertEquals(
+                key(InfoFormats.message(text, listed, Arrays.asList(entry("a5", ServerState.STARTED, "Steve")),
+                        NO_TIMES, NO_LINKS)),
+                key(InfoFormats.message(text, listed, Arrays.asList(entry("a5", ServerState.STARTED, "Steve")),
+                        NO_TIMES, NO_LINKS)));
+        assertEquals(key(InfoFormats.message(text, listed, Collections.emptyList(), NO_TIMES, NO_LINKS)),
+                key(InfoFormats.message(text, listed, Collections.emptyList(), NO_TIMES, NO_LINKS)));
     }
 
     @Test
     void anyChangeTheMessageShowsComparesDifferent() {
         List<String> text = Collections.singletonList("Welcome");
         List<InfoServer> listed = Arrays.asList(listed(A5), listed("{\"id\":\"gtnh\"}"));
-        String one = key(InfoFormats.message(text, listed, Arrays.asList(entry("a5", ServerState.STARTED, "Steve"))));
+        String one = key(InfoFormats.message(text, listed,
+                Arrays.asList(entry("a5", ServerState.STARTED, "Steve")), NO_TIMES, NO_LINKS));
         // One more player
         assertNotEquals(one, key(InfoFormats.message(text, listed,
-                Arrays.asList(entry("a5", ServerState.STARTED, "Steve", "Alex")))));
+                Arrays.asList(entry("a5", ServerState.STARTED, "Steve", "Alex")), NO_TIMES, NO_LINKS)));
         // Another state
         assertNotEquals(one, key(InfoFormats.message(text, listed,
-                Arrays.asList(entry("a5", ServerState.STOPPING, "Steve")))));
+                Arrays.asList(entry("a5", ServerState.STOPPING, "Steve")), NO_TIMES, NO_LINKS)));
         // Another line of text
         assertNotEquals(one, key(InfoFormats.message(Collections.singletonList("Hello"), listed,
-                Arrays.asList(entry("a5", ServerState.STARTED, "Steve")))));
+                Arrays.asList(entry("a5", ServerState.STARTED, "Steve")), NO_TIMES, NO_LINKS)));
+    }
+
+    @Test
+    void theTimeAServerWentDownIsInTheMessageAndStaysTheSameUntilItChanges() {
+        List<String> text = Collections.singletonList("Welcome");
+        List<InfoServer> listed = Collections.singletonList(listed(A5));
+        List<S2CServerEntry> live = Collections.singletonList(entry("a5", ServerState.OFFLINE));
+        MessageCreateData message = InfoFormats.message(text, listed, live, Collections.singletonMap("a5", 100L),
+                NO_LINKS);
+        assertTrue(message.getEmbeds().get(0).getDescription().contains("<t:100:R>"));
+        // The same time builds the same message, so a refresh sends nothing while the server stays down
+        assertEquals(key(message),
+                key(InfoFormats.message(text, listed, live, Collections.singletonMap("a5", 100L), NO_LINKS)));
+        assertNotEquals(key(message),
+                key(InfoFormats.message(text, listed, live, Collections.singletonMap("a5", 200L), NO_LINKS)));
+        assertNotEquals(key(message), key(InfoFormats.message(text, listed, live, NO_TIMES, NO_LINKS)));
+    }
+
+    /** This many links, "Link 0" to https://example.com/0 and so on, read from JSON as the config is. */
+    private static List<InfoLink> links(int count) {
+        List<InfoLink> links = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            links.add(new Gson().fromJson(
+                    "{\"label\":\"Link " + i + "\",\"url\":\"https://example.com/" + i + "\"}", InfoLink.class));
+        }
+        return links;
+    }
+
+    @Test
+    void eachLinkBecomesALinkButtonInTheConfigsOrder() {
+        List<Button> buttons = InfoFormats.buttons(links(3));
+        assertEquals(3, buttons.size());
+        for (int i = 0; i < 3; i++) {
+            assertEquals("Link " + i, buttons.get(i).getLabel());
+            assertEquals("https://example.com/" + i, buttons.get(i).getUrl());
+            assertEquals(ButtonStyle.LINK, buttons.get(i).getStyle());
+        }
+        assertTrue(InfoFormats.buttons(NO_LINKS).isEmpty());
+    }
+
+    @Test
+    void withNoLinkTheMessageHasNoRowOfButtons() {
+        assertTrue(textOnly(Collections.singletonList("Welcome")).getComponents().isEmpty());
+    }
+
+    @Test
+    void theButtonsStandUnderTheMessageFiveToARow() {
+        MessageCreateData message = InfoFormats.message(Collections.singletonList("Welcome"),
+                Collections.emptyList(), Collections.emptyList(), NO_TIMES, links(7));
+        assertEquals(2, message.getComponents().size());
+        List<Button> first = message.getComponents().get(0).asActionRow().getButtons();
+        List<Button> second = message.getComponents().get(1).asActionRow().getButtons();
+        assertEquals(5, first.size());
+        assertEquals(2, second.size());
+        assertEquals("Link 0", first.get(0).getLabel());
+        assertEquals("Link 5", second.get(0).getLabel());
+        assertEquals("https://example.com/6", second.get(1).getUrl());
+    }
+
+    @Test
+    void theMostLinksTheConfigAllowsFitUnderOneMessage() {
+        MessageCreateData message = InfoFormats.message(Collections.singletonList("Welcome"),
+                Collections.emptyList(), Collections.emptyList(), NO_TIMES, links(DiscordConfig.MAX_INFO_LINKS));
+        assertEquals(5, message.getComponents().size());
+    }
+
+    @Test
+    void theButtonsArePartOfWhatTellsTwoMessagesApart() {
+        List<String> text = Collections.singletonList("Welcome");
+        String two = key(InfoFormats.message(text, Collections.emptyList(), Collections.emptyList(), NO_TIMES,
+                links(2)));
+        assertEquals(two, key(InfoFormats.message(text, Collections.emptyList(), Collections.emptyList(), NO_TIMES,
+                links(2))));
+        assertNotEquals(two, key(InfoFormats.message(text, Collections.emptyList(), Collections.emptyList(),
+                NO_TIMES, links(3))));
+        assertNotEquals(two, key(textOnly(text)));
     }
 
     @Test

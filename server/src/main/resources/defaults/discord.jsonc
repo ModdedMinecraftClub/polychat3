@@ -20,5 +20,9 @@
     //version next to each other: each run of them gets one heading. For example
     //[{"id": "a5", "name": "All the Mods 5", "address": "a5.example.com", "minecraft": "1.15.2",
     //  "pack_version": "1.56", "note": "Resets every three months"}]
-    "info_servers" : []
+    "info_servers" : [],
+    //Buttons under the info message that each open a web page, at most 25, five to a row. "label" is the text on
+    //the button, at most 80 characters; "url" starts with http:// or https://. For example
+    //[{"label": "Rules", "url": "https://example.com/rules"}, {"label": "Website", "url": "https://example.com"}]
+    "info_links" : []
 }

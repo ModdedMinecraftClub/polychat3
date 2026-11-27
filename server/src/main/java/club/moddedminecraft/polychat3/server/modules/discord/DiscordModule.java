@@ -53,6 +53,11 @@ public class DiscordModule implements Module {
     private ScheduledFuture<?> infoTimer;
     /** The last state posted for each server, by id, so a repeated status isn't posted twice. Hub thread only. */
     private final Map<String, ServerState> states = new HashMap<>();
+    /**
+     * When each server that is down went down, by id, in seconds since the start of 1970, which is how Discord
+     * counts time. A server that is up has no entry. Hub thread only.
+     */
+    private final Map<String, Long> downSince = new HashMap<>();
 
     @Override
     public String id() {
@@ -140,6 +145,11 @@ public class DiscordModule implements Module {
                     String line = DiscordFormats.status(status.getServer(), status.getServerName(), status.getState());
                     post(line);
                 }
+                if (DiscordFormats.running(status.getState())) {
+                    downSince.remove(status.getServer());
+                } else {
+                    downSince.putIfAbsent(status.getServer(), System.currentTimeMillis() / 1000);
+                }
             }
         }
     }
@@ -158,7 +168,8 @@ public class DiscordModule implements Module {
 
     /** Shows the info message for these servers; nothing is sent when it is the same as the one showing. */
     private void showInfo(List<S2CServerEntry> live) {
-        infoPanel.show(InfoFormats.message(config.getInfoText(), config.getInfoServers(), live));
+        infoPanel.show(InfoFormats.message(config.getInfoText(), config.getInfoServers(), live, downSince,
+                config.getInfoLinks()));
     }
 
     /** Posts one line in the chat channel. Returns at once: JDA sends it on its own threads. It pings nobody. */
