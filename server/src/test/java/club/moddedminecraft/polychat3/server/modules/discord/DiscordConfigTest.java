@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -201,5 +203,58 @@ class DiscordConfigTest {
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
                 config("{\"bot_token\":\"secret-token\",\"chat_channel_id\":\"general\"}")::validate);
         assertFalse(refused.getMessage().contains("secret-token"));
+    }
+
+    @Test
+    void theSameFileReadTwiceNeedsNoRestart() {
+        String json = REQUIRED + ",\"info_channel_id\":\"987654321098765432\"}";
+        assertEquals(Collections.emptyList(), config(json).needRestart(config(json)));
+    }
+
+    @Test
+    void aChangedTokenNeedsARestartAndIsNamedByItsKeyNotItsValue() {
+        DiscordConfig loaded = config("{\"bot_token\":\"other-token\",\"chat_channel_id\":\"123456789012345678\"}");
+        List<String> keys = config(REQUIRED + "}").needRestart(loaded);
+        assertEquals(Collections.singletonList("bot_token"), keys);
+    }
+
+    @Test
+    void aChangedChatChannelNeedsARestart() {
+        DiscordConfig loaded = config("{\"bot_token\":\"secret-token\",\"chat_channel_id\":\"111111111111111111\"}");
+        assertEquals(Collections.singletonList("chat_channel_id"), config(REQUIRED + "}").needRestart(loaded));
+    }
+
+    @Test
+    void anInfoChannelAddedChangedOrRemovedNeedsARestart() {
+        DiscordConfig none = config(REQUIRED + "}");
+        DiscordConfig one = config(REQUIRED + ",\"info_channel_id\":\"987654321098765432\"}");
+        DiscordConfig other = config(REQUIRED + ",\"info_channel_id\":\"222222222222222222\"}");
+        assertEquals(Collections.singletonList("info_channel_id"), none.needRestart(one));
+        assertEquals(Collections.singletonList("info_channel_id"), one.needRestart(other));
+        assertEquals(Collections.singletonList("info_channel_id"), one.needRestart(none));
+    }
+
+    @Test
+    void aMissingInfoChannelAndAnEmptyOneAreTheSame() {
+        DiscordConfig missing = config(REQUIRED + "}");
+        DiscordConfig empty = config(REQUIRED + ",\"info_channel_id\":\"\"}");
+        assertEquals(Collections.emptyList(), missing.needRestart(empty));
+        assertEquals(Collections.emptyList(), empty.needRestart(missing));
+    }
+
+    @Test
+    void everySettingThatNeedsARestartIsNamedInTheFilesOrder() {
+        DiscordConfig loaded = config("{\"bot_token\":\"other-token\",\"chat_channel_id\":\"111111111111111111\","
+                + "\"info_channel_id\":\"987654321098765432\"}");
+        assertEquals(Arrays.asList("bot_token", "chat_channel_id", "info_channel_id"),
+                config(REQUIRED + "}").needRestart(loaded));
+    }
+
+    @Test
+    void settingsAReloadAppliesNeedNoRestart() {
+        DiscordConfig loaded = config(REQUIRED + ",\"admin_role_ids\":[\"333333333333333333\"],"
+                + "\"info_text\":[\"Welcome\"],\"info_servers\":[{\"id\":\"a5\"}],"
+                + "\"info_links\":[{\"label\":\"Site\",\"url\":\"https://example.com\"}]}");
+        assertEquals(Collections.emptyList(), config(REQUIRED + "}").needRestart(loaded));
     }
 }

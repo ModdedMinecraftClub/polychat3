@@ -1,5 +1,6 @@
 package club.moddedminecraft.polychat3.server.modules.discord;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -90,6 +91,34 @@ public class DiscordConfig {
             return Collections.emptyList();
         }
         return info_links;
+    }
+
+    /**
+     * The settings that differ between this config and another and that the bot only reads when the hub starts, so
+     * a /reload can't apply them. Both configs must have passed {@link #validate()}.
+     *
+     * @param loaded the config a /reload read.
+     * @return the key names as the file spells them, in the file's order; empty when a reload applies everything.
+     */
+    List<String> needRestart(DiscordConfig loaded) {
+        List<String> keys = new ArrayList<>();
+        if (!loaded.getBotToken().equals(getBotToken())) {
+            keys.add("bot_token");
+        }
+        if (!loaded.getChatChannelId().equals(getChatChannelId())) {
+            keys.add("chat_channel_id");
+        }
+
+        // A missing key and an empty one both mean "no info channel", so they count as the same
+        if (!infoChannel().equals(loaded.infoChannel())) {
+            keys.add("info_channel_id");
+        }
+        return keys;
+    }
+
+    /** The info channel's id, or empty text when the config names none. */
+    private String infoChannel() {
+        return hasInfoChannel() ? info_channel_id : "";
     }
 
     /**

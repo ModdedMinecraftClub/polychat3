@@ -20,6 +20,11 @@ final class DiscordFormats {
     static final int MESSAGE_LIMIT = 2000;
     /** The most messages one command's output is spread over. */
     static final int MAX_MESSAGES = 5;
+    /**
+     * The most characters of a reason a reply to /reload shows. Escaping can double a text's length, so this keeps
+     * the reply inside {@link #MESSAGE_LIMIT}.
+     */
+    static final int MAX_REASON = 900;
 
     private DiscordFormats() {
     }
@@ -122,6 +127,35 @@ final class DiscordFormats {
     /** The reply when a command got no answer, for example {@code `[A5]` tps failed: a5 is not connected}. */
     static String commandFailed(String server, String name, String reason) {
         return tag(server) + plain(name) + " failed: " + plain(reason);
+    }
+
+    /**
+     * The reply to /reload when the config that was read is in use.
+     *
+     * @param needRestart the names of the settings that changed in the file but are only used after the hub is
+     *        restarted; empty when there are none.
+     */
+    static String reloaded(List<String> needRestart) {
+        String text = "Config reloaded. The info message, if there is one, follows at its next refresh.";
+        if (needRestart.isEmpty()) {
+            return text;
+        }
+        return text + "\nChanged, but only used after a restart of the hub: `" + String.join("`, `", needRestart)
+                + "`.";
+    }
+
+    /**
+     * The reply to /reload when the config file was refused or couldn't be read. A long reason is cut at
+     * {@link #MAX_REASON}.
+     *
+     * @param reason why, or null when the error gave none.
+     */
+    static String reloadFailed(String reason) {
+        String why = reason == null ? "no reason given" : reason;
+        if (why.length() > MAX_REASON) {
+            why = why.substring(0, MAX_REASON);
+        }
+        return "Config not reloaded, the old one stays in use: " + plain(why);
     }
 
     /** @return true for a state in which the server's process is up, so its player count means something. */

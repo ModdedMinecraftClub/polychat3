@@ -1,9 +1,13 @@
 package club.moddedminecraft.polychat3.server.modules.discord;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.server.module.ModuleContext;
@@ -18,19 +22,20 @@ import net.dv8tion.jda.api.hooks.ListenerAdapter;
  * bot's slash commands.
  */
 final class DiscordListener extends ListenerAdapter {
+    private static final Logger LOG = LoggerFactory.getLogger(DiscordListener.class);
     private final ModuleContext context;
+    /** The module this listener belongs to, which holds the config in use. */
+    private final DiscordModule module;
     /** The server id Discord's chat carries. */
     private final String serverId;
     /** The id of the chat channel. Messages anywhere else are ignored. */
     private final String chatChannelId;
-    /** The ids of the roles whose members may run the commands that change a game server. */
-    private final List<String> adminRoleIds;
 
-    DiscordListener(ModuleContext context, String serverId, String chatChannelId, List<String> adminRoleIds) {
+    DiscordListener(ModuleContext context, DiscordModule module, String serverId, String chatChannelId) {
         this.context = context;
+        this.module = module;
         this.serverId = serverId;
         this.chatChannelId = chatChannelId;
-        this.adminRoleIds = adminRoleIds;
     }
 
     /**
@@ -63,7 +68,8 @@ final class DiscordListener extends ListenerAdapter {
      * first "thinking", since Discord wants a reaction within 3 seconds, then the real one once the hub has it.
      * /online lists every game server and who is on it; /tps and /restart run a fixed command on one game server,
      * and /exec runs the command the person typed, on one game server or, with "all" as the server, on every one
-     * that is running. /restart and /exec are refused unless the person holds an admin role.
+     * that is running. /reload reads the bot's config file again and answers at once, only to the person who ran
+     * it. /restart, /exec and /reload are refused unless the person holds an admin role.
      */
     @Override
     public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
@@ -98,6 +104,23 @@ final class DiscordListener extends ListenerAdapter {
             }
             run(event, server, "exec", "$args", Collections.singletonList(command));
         }
+        if (event.getName().equals("reload")) {
+            if (!isAdmin(event)) {
+                event.reply("You may not use /reload.").setEphemeral(true).queue();
+                return;
+            }
+            String reply;
+            try {
+                reply = DiscordFormats.reloaded(module.reload());
+                LOG.info("{} reloaded the Discord config", event.getUser().getName());
+            } catch (IOException | IllegalArgumentException e) {
+                reply = DiscordFormats.reloadFailed(e.getMessage());
+                LOG.warn("{} asked to reload the Discord config; it was refused: {}", event.getUser().getName(),
+                        e.getMessage());
+            }
+            // Sent in one place, so the answer is hidden from everyone else whichever way the reload went
+            event.reply(reply).setEphemeral(true).queue();
+        }
     }
 
     /**
@@ -112,7 +135,7 @@ final class DiscordListener extends ListenerAdapter {
         for (Role role : event.getMember().getRoles()) {
             roles.add(role.getId());
         }
-        return Admins.isAdmin(adminRoleIds, roles);
+        return Admins.isAdmin(module.adminRoleIds(), roles);
     }
 
     /** Answers a slash command with "thinking", then with the result of a command run on one game server. */

@@ -1,5 +1,6 @@
 package club.moddedminecraft.polychat3.server.modules.discord;
 
+import java.io.IOException;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -42,7 +43,13 @@ public class DiscordModule implements Module {
     private static final int INFO_REFRESH_SECONDS = 10;
 
     private ModuleContext context;
-    private DiscordConfig config;
+    /** The config in use. /reload puts a new one here on one of JDA's threads while the hub thread reads it. */
+    private volatile DiscordConfig config;
+    /**
+     * The config the hub started with: the token the bot logged in with and the channels it looked up. Set once in
+     * enable, before the bot's threads exist, and never changed.
+     */
+    private DiscordConfig started;
     /** The bot; null until enable has logged it in. */
     private JDA jda;
     /** The Discord channel where game chat and Discord chat meet; null until enable has found it. */
@@ -70,6 +77,7 @@ public class DiscordModule implements Module {
         config.validate();
         this.context = context;
         this.config = config;
+        started = config;
         context.claim(SERVER_ID, SERVER_NAME);
         // No message the bot sends may ping anyone, whatever text it carries
         MessageRequest.setDefaultMentions(Collections.emptySet());
@@ -94,7 +102,7 @@ public class DiscordModule implements Module {
         }
         context.onRelayed(this::relayed);
         jda.addEventListener(
-                new DiscordListener(context, SERVER_ID, config.getChatChannelId(), config.getAdminRoleIds()));
+                new DiscordListener(context, this, SERVER_ID, config.getChatChannelId()));
         chatChannel.getGuild().updateCommands()
                 .addCommands(Commands.slash("online", "Show every game server and who is on it"),
                         Commands.slash("tps", "Show how well a game server keeps up").addOption(OptionType.STRING,
@@ -103,7 +111,8 @@ public class DiscordModule implements Module {
                                 "server", "The server's id, for example a5", true),
                         Commands.slash("exec", "Run a console command on a game server")
                                 .addOption(OptionType.STRING, "server", "The server's id, for example a5, or all", true)
-                                .addOption(OptionType.STRING, "command", "The command you want to run", true))
+                                .addOption(OptionType.STRING, "command", "The command you want to run", true),
+                        Commands.slash("reload", "Read the bot's config file again"))
                 .queue();
     }
 
@@ -115,6 +124,31 @@ public class DiscordModule implements Module {
         if (jda != null) {
             jda.shutdown();
         }
+    }
+
+    /**
+     * Reads config/discord.jsonc again and, when it is valid, uses it from now on; the info message follows at its
+     * next refresh. When the file can't be read or a setting is invalid, the config in use stays. Called on one of
+     * JDA's threads, for /reload.
+     *
+     * @return the names of the settings that differ from the ones the hub started with and are only read at a
+     *         start, so they wait for a restart of the hub; empty when everything in the file is in use.
+     * @throws IOException if the file can't be read or isn't valid JSON.
+     * @throws IllegalArgumentException naming the first setting that is missing or invalid.
+     */
+    List<String> reload() throws IOException {
+        DiscordConfig loaded = context.config(DiscordConfig.class);
+        loaded.validate();
+        config = loaded;
+        return started.needRestart(loaded);
+    }
+
+    /**
+     * The ids of the roles whose members may run the commands that change a game server, from the config in use,
+     * so a /reload changes who may. Safe from any thread.
+     */
+    List<String> adminRoleIds() {
+        return config.getAdminRoleIds();
     }
 
     /**
@@ -168,8 +202,9 @@ public class DiscordModule implements Module {
 
     /** Shows the info message for these servers; nothing is sent when it is the same as the one showing. */
     private void showInfo(List<S2CServerEntry> live) {
-        infoPanel.show(InfoFormats.message(config.getInfoText(), config.getInfoServers(), live, downSince,
-                config.getInfoLinks()));
+        DiscordConfig current = config;
+        infoPanel.show(InfoFormats.message(current.getInfoText(), current.getInfoServers(), live, downSince,
+                current.getInfoLinks()));
     }
 
     /** Posts one line in the chat channel. Returns at once: JDA sends it on its own threads. It pings nobody. */
