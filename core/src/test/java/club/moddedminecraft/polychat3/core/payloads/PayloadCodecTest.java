@@ -2,6 +2,7 @@ package club.moddedminecraft.polychat3.core.payloads;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,6 +58,90 @@ class PayloadCodecTest {
         };
         for (String frame : frames) {
             assertThrows(ProtocolException.class, () -> PayloadCodec.C2S.decode(frame), frame);
+        }
+    }
+
+    @Test
+    void rejectsAnIntegerNotWrittenAsOne() {
+        String[] numbers = { "1.0", "1e0", "1E0", "10e-1", "-0" };
+        for (String number : numbers) {
+            String frame = "{\"type\":\"chatMessage\",\"player\":\"p\",\"senderId\":\"u\",\"message\":\"m\",\"seq\":"
+                    + number + "}";
+            assertThrows(ProtocolException.class, () -> PayloadCodec.C2S.decode(frame), frame);
+        }
+    }
+
+    @Test
+    void rejectsANumberTooBigToReadWhereverItIs() {
+        // Gson throws NumberFormatException when asked for these as a long, which must not escape decode
+        String[] numbers = { "1e10000", "1e99999999999", "1e-99999999999", "-1e999999999" };
+        for (String number : numbers) {
+            String[] frames = {
+                    "{\"type\":\"chatMessage\",\"player\":\"p\",\"senderId\":\"u\",\"message\":\"m\",\"seq\":" + number + "}",
+                    "{\"type\":\"chatMessage\",\"player\":" + number + ",\"senderId\":\"u\",\"message\":\"m\",\"seq\":1}",
+                    "{\"type\":\"chatMessage\",\"player\":\"p\",\"senderId\":\"u\",\"message\":\"m\",\"seq\":1,\"x\":"
+                            + number + "}",
+                    "{\"type\":\"playerList\",\"players\":[{\"name\":\"a\",\"uuid\":\"u\",\"x\":[" + number + "]}],\"seq\":1}",
+            };
+            for (String frame : frames) {
+                assertThrows(ProtocolException.class, () -> PayloadCodec.C2S.decode(frame), frame);
+            }
+        }
+    }
+
+    @Test
+    void rejectsAFrameNestedTooDeepWithoutOverflowingTheStack() {
+        StringBuilder frame = new StringBuilder("{\"type\":\"heartbeat\",\"x\":");
+        for (int i = 0; i < 20_000; i++) {
+            frame.append('[');
+        }
+        for (int i = 0; i < 20_000; i++) {
+            frame.append(']');
+        }
+        frame.append('}');
+        assertThrows(ProtocolException.class, () -> PayloadCodec.C2S.decode(frame.toString()));
+    }
+
+    @Test
+    void handshakeVersionIsNullForAVersionNotWrittenAsAnInteger() {
+        String[] versions = { "2.0", "1.5", "2e0", "-0", "1e10000", "1e99999999999" };
+        for (String version : versions) {
+            assertNull(PayloadCodec.handshakeVersion("{\"type\":\"handshake\",\"version\":" + version + "}"), version);
+        }
+    }
+
+    @Test
+    void handshakeVersionReadsTheVersionWhateverElseTheFrameHolds() {
+        String current = "{\"type\":\"handshake\",\"version\":1,\"server\":\"a5\",\"name\":\"A\",\"token\":\"t\","
+                + "\"session\":1,\"state\":\"started\",\"colour\":\"gold\",\"address\":\"\",\"maxPlayers\":20,"
+                + "\"hubSession\":0,\"lastRelayed\":0}";
+        assertEquals(Integer.valueOf(1), PayloadCodec.handshakeVersion(current));
+        // A later version's handshake, which decode refuses: other fields, and version not first
+        assertEquals(Integer.valueOf(2),
+                PayloadCodec.handshakeVersion("{\"type\":\"handshake\",\"version\":2,\"somethingNew\":[true]}"));
+        assertEquals(Integer.valueOf(7), PayloadCodec.handshakeVersion("{\"version\":7,\"type\":\"handshake\"}"));
+    }
+
+    @Test
+    void handshakeVersionIsNullUnlessTheFrameIsAHandshakeWithANumberAsItsVersion() {
+        String[] frames = {
+                "",
+                "not json",
+                "[1]",
+                "{}",
+                "{\"version\":2}",
+                "{\"type\":null,\"version\":2}",
+                "{\"type\":[\"handshake\"],\"version\":2}",
+                "{\"type\":\"chatMessage\",\"version\":2}",
+                "{\"type\":\"handshake\"}",
+                "{\"type\":\"handshake\",\"version\":null}",
+                "{\"type\":\"handshake\",\"version\":\"2\"}",
+                "{\"type\":\"handshake\",\"version\":true}",
+                "{\"type\":\"handshake\",\"version\":[2]}",
+                "{\"type\":\"handshake\",\"version\":{\"number\":2}}",
+        };
+        for (String frame : frames) {
+            assertNull(PayloadCodec.handshakeVersion(frame), frame);
         }
     }
 

@@ -71,6 +71,7 @@ Using the codec:
 ```java
 String frame = PayloadCodec.encode(payload);     // any payload
 Payload in = PayloadCodec.C2S.decode(frame);      // hub side
+Integer version = PayloadCodec.handshakeVersion(frame);  // hub side, first frame; null if none
 Payload in = PayloadCodec.S2C.decode(frame);      // client side
 ```
 
@@ -87,6 +88,10 @@ would break the protocol.
 `seq`, `lastSeq`, `session`, `hubSession` and `lastRelayed` are 64-bit integers. `version`, `online` and
 `maxPlayers` are integers. `ok`, `truncated` and `muted` are booleans (`muted` is an array in `muteList`). `uuid` is a dashed
 Minecraft UUID. Everything else is a string or an array.
+
+A frame holds no other kind of number, and an integer is written as digits
+only, with `-` in front when it is negative: `1.0`, `1e0` and `-0` are refused
+like a value of the wrong type.
 
 `state` is one of `starting`, `started`, `stopping`, `stopped`, `crashed`,
 `offline`, `unresponsive`. A client only sends the first five. The hub
@@ -163,8 +168,8 @@ and otherwise ignores a `serverStatus` with one.
   `default` (`defaultCommand` in Java), and trims spaces from both ends, so
   empty `args` leave no trailing space. It runs that console command and answers
   with `commandResult`.
-- `systemMessage`: `kind` is `broadcast`, `restart` or `info`. The hub only sends
-  it to the servers it is meant for.
+- `systemMessage`: `kind` is `broadcast`, `restart` or `info`. The hub sends it
+  to every connected game server.
 - `muteList`: every muted player's Minecraft UUID, sent right after
   `handshakeAccepted`. It replaces the client's copy of the list.
 - `mute`: one player was muted or unmuted, sent to every server. `by` is a
@@ -208,9 +213,11 @@ never writes that frame to its log: it holds the token.
 2. A first frame that is not a valid `handshake`, or no `handshake` within 5 s,
    closes the connection with 4000.
 3. The hub checks, in this order, and closes on the first failure:
-   1. the id is valid and not claimed by a module (4003);
-   2. the token matches the hub's `server_token`, which every server shares (4001);
-   3. the version equals `Protocol.VERSION` (4002).
+   1. the version equals `Protocol.VERSION` (4002). The hub reads `type` and
+      `version` before it decodes the frame, so a `handshake` of another
+      version is closed with 4002 and not 4000, whatever its other fields are;
+   2. the id is valid and not claimed by a module (4003);
+   3. the token matches the hub's `server_token`, which every server shares (4001).
 4. If a live connection already has that id, the hub closes the old one with 4004.
 5. The hub relays the server's `serverStatus` to every other server, so a
    server they saw `offline` or `unresponsive`, or never saw, shows its

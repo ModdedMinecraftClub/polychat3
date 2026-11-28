@@ -478,6 +478,15 @@ public final class Hub {
 
     /** The first frame. Accepts or refuses the handshake, as in PROTOCOL.md "Handshake". */
     private void handshake(Connection connection, String frame) {
+        // Before the decode: a handshake from another version may hold other fields, which the decode would refuse
+        // with 4000 before the versions could be compared. Nothing from the frame but the number goes in the text
+        Integer version = PayloadCodec.handshakeVersion(frame);
+        if (version != null && version != Protocol.VERSION) {
+            refuse(connection, Protocol.CLOSE_BAD_VERSION, "unsupported_version",
+                    "hub uses version " + Protocol.VERSION + ", the client uses " + version);
+            return;
+        }
+
         Payload payload;
         try {
             payload = PayloadCodec.C2S.decode(frame);

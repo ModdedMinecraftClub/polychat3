@@ -2,6 +2,7 @@ package club.moddedminecraft.polychat3.core.payloads;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -40,6 +41,8 @@ import club.moddedminecraft.polychat3.core.payloads.s2c.S2CSystemMessage;
 public final class PayloadCodec {
     /** How much of a frame an error message quotes, so the protocolError it goes into stays far below MAX_FRAME_BYTES. */
     private static final int QUOTED_CHARS = 200;
+    /** An integer as {@link #encode(Payload)} writes one: digits only, no leading zero, and - in front if negative. */
+    private static final Pattern INTEGER = Pattern.compile("0|-?[1-9][0-9]*");
     private static final Gson GSON = new GsonBuilder()
             .disableHtmlEscaping() // keeps < and = one byte each
             .serializeNulls() // so a null field shows up, and is refused, instead of vanishing
@@ -119,12 +122,45 @@ public final class PayloadCodec {
 
         // Gson is lenient: it ignores unknown fields, defaults missing ones and converts between types.
         // A frame that follows the protocol encodes back to the same JSON values as we received.
+        // The comparison takes 1.0 and 1 for the same value, so the numbers' own text is checked as well.
         JsonObject expected = toFrame(payload);
-        if (hasNull(expected) || !expected.equals(json)) {
+        if (hasNull(expected) || hasNonInteger(json) || !expected.equals(json)) {
             throw new ProtocolException("frame doesn't match its type: got " + quote(frame)
                     + ", expected " + quote(GSON.toJson(expected)));
         }
         return payload;
+    }
+
+    /**
+     * The protocol version a handshake frame claims, read without checking anything else in the frame. A client on
+     * another version may send a handshake with other fields, which {@link #decode(String)} refuses before anyone
+     * can compare versions.
+     *
+     * @param frame the first frame of a connection, as received
+     * @return the version, or null when the frame is not a JSON object of type handshake with an integer as its
+     *         version
+     */
+    public static Integer handshakeVersion(String frame) {
+        JsonObject json;
+        try {
+            json = parse(frame);
+        } catch (ProtocolException e) {
+            // Not a JSON object. The message quotes the frame, which may hold the token, so it goes no further
+            return null;
+        }
+        JsonElement type = json.get("type");
+        JsonElement version = json.get("version");
+        if (type == null || !type.isJsonPrimitive() || !type.getAsString().equals(C2SHandshake.TYPE)) {
+            return null;
+        }
+        if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()) {
+            return null;
+        }
+        // Reading 1e99999999999 as an int throws, and 2.0 is no version either
+        if (hasNonInteger(version)) {
+            return null;
+        }
+        return version.getAsInt();
     }
 
     private static JsonObject parse(String frame) throws ProtocolException {
@@ -169,6 +205,24 @@ public final class PayloadCodec {
             return element.getAsJsonArray().asList().stream().anyMatch(PayloadCodec::hasNull);
         }
         return element.isJsonNull();
+    }
+
+    /**
+     * @return true if any number in element, at any depth, is not written as {@link #INTEGER}. 1.0, 1e0 and -0 each
+     *         mean a whole number, but the protocol only has integers.
+     */
+    private static boolean hasNonInteger(JsonElement element) {
+        if (element.isJsonObject()) {
+            return element.getAsJsonObject().asMap().values().stream().anyMatch(PayloadCodec::hasNonInteger);
+        }
+        if (element.isJsonArray()) {
+            return element.getAsJsonArray().asList().stream().anyMatch(PayloadCodec::hasNonInteger);
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            return false;
+        }
+        // The text is never turned into a number: Gson throws for one like 1e99999999999
+        return !INTEGER.matcher(element.getAsString()).matches();
     }
 
     /** @return string as it is if short, else its first {@link #QUOTED_CHARS} chars and "...". For error messages. */
