@@ -282,7 +282,7 @@ class InfoFormatsTest {
         }
         String list = InfoFormats.list(listed, Collections.emptyList(), NO_TIMES);
         assertEquals(InfoFormats.MAX_LIST, list.length());
-        assertTrue(list.endsWith(InfoFormats.ELLIPSIS));
+        assertTrue(list.endsWith("…"));
     }
 
     @Test

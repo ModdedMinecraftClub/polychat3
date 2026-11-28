@@ -353,4 +353,34 @@ class DiscordFormatsTest {
         assertEquals("That is not a server id. Use an id that /online shows, for example a5.",
                 DiscordFormats.notAServer());
     }
+
+    @Test
+    void fitLeavesTextThatFitsAlone() {
+        assertEquals("", DiscordFormats.fit("", 5));
+        assertEquals("hi", DiscordFormats.fit("hi", 5));
+        // Exactly the limit still fits
+        assertEquals("hello", DiscordFormats.fit("hello", 5));
+    }
+
+    @Test
+    void fitCutsLongerTextToTheLimitAndMarksTheCut() {
+        assertEquals("hell…", DiscordFormats.fit("hello!", 5));
+        assertEquals("hell…", DiscordFormats.fit("hello, and a lot more after it", 5));
+    }
+
+    @Test
+    void fitKeepsAChatLineInsideOneMessage() {
+        StringBuilder message = new StringBuilder();
+        for (int i = 0; i < 3000; i++) {
+            // Escaping doubles each of these, so the line is far past the limit
+            message.append('*');
+        }
+
+        String line = DiscordFormats.fit(DiscordFormats.chat("a5", "Steve", message.toString()),
+                DiscordFormats.MESSAGE_LIMIT);
+
+        assertEquals(DiscordFormats.MESSAGE_LIMIT, line.length());
+        assertTrue(line.startsWith("`[A5]` Steve: \\*"), line.substring(0, 20));
+        assertTrue(line.endsWith("…"));
+    }
 }

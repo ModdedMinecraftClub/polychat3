@@ -212,8 +212,13 @@ public class DiscordModule implements Module {
                 current.getInfoLinks()));
     }
 
-    /** Posts one line in the chat channel. Returns at once: JDA sends it on its own threads. It pings nobody. */
+    /**
+     * Posts one line in the chat channel, cut to what one Discord message holds: nothing caps the chat or the names
+     * a game server sends, and Discord refuses a longer message whole. Returns at once: JDA sends it on its own
+     * threads. It pings nobody.
+     */
     private void post(String line) {
-        chatChannel.sendMessage(line).setAllowedMentions(Collections.emptySet()).queue();
+        chatChannel.sendMessage(DiscordFormats.fit(line, DiscordFormats.MESSAGE_LIMIT))
+                .setAllowedMentions(Collections.emptySet()).queue();
     }
 }

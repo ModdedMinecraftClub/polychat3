@@ -41,8 +41,6 @@ final class InfoFormats {
     static final String HEADING_END = "**__";
     /** The most characters Discord takes as an embed's description, where the list of servers goes. */
     static final int MAX_LIST = 4096;
-    /** Ends a list that had to be cut. */
-    static final String ELLIPSIS = "\u2026";
 
     private InfoFormats() {
     }
@@ -147,10 +145,7 @@ final class InfoFormats {
         if (list.length() > MAX_LIST) {
             list = servers(listed, live, false, downSince);
         }
-        if (list.length() > MAX_LIST) {
-            list = list.substring(0, MAX_LIST - 1) + ELLIPSIS;
-        }
-        return list;
+        return DiscordFormats.fit(list, MAX_LIST);
     }
 
     /**

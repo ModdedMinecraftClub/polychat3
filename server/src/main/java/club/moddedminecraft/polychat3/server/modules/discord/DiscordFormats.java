@@ -85,11 +85,7 @@ final class DiscordFormats {
                 text.append(", ").append(plain(server.getAddress()));
             }
         }
-        if (text.length() > MESSAGE_LIMIT) {
-            text.setLength(MESSAGE_LIMIT - 1);
-            text.append('…');
-        }
-        return text.toString();
+        return fit(text.toString(), MESSAGE_LIMIT);
     }
 
     /**
@@ -218,6 +214,17 @@ final class DiscordFormats {
     /** A player name or UUID from outside, cut at {@link #MAX_PLAYER} and shown as typed. */
     private static String player(String text) {
         return plain(text.length() > MAX_PLAYER ? text.substring(0, MAX_PLAYER) : text);
+    }
+
+    /**
+     * Text made to fit in limit characters. Text that already fits comes back unchanged. Longer text is cut and
+     * ends with …, so it is exactly limit characters long.
+     */
+    static String fit(String text, int limit) {
+        if (text.length() <= limit) {
+            return text;
+        }
+        return text.substring(0, limit - 1) + "…";
     }
 
     /** @return true for a state in which the server's process is up, so its player count means something. */
