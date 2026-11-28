@@ -42,7 +42,9 @@ final class Roster {
     /**
      * Applies a new, not duplicate, event: {@code playerList} replaces the players, {@code playerJoin} and
      * {@code playerLeave} change them, {@code serverStatus} sets the state. Other events change nothing. A
-     * {@code playerJoin} for a uuid already listed replaces that entry, so a player is never listed twice.
+     * {@code playerJoin} for a uuid already listed replaces that entry, so a player is never listed twice. A
+     * {@code serverStatus} of {@code stopped} or {@code crashed} also empties the players, since a game that shuts
+     * down may send no {@code playerLeave} for the players it kicks.
      *
      * @throws IllegalStateException if {@link #connected} never saw this id.
      */
@@ -62,6 +64,9 @@ final class Roster {
             C2SServerStatus status = (C2SServerStatus) event;
             entry.state = status.getState();
             entry.lastState = status.getState();
+            if (entry.state == ServerState.STOPPED || entry.state == ServerState.CRASHED) {
+                entry.players.clear();
+            }
         }
     }
 

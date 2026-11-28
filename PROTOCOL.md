@@ -267,6 +267,10 @@ including a new type, bumps it by one in the next release.
   and relays that `serverStatus`, unless the server last reported `stopped` or
   `crashed`: that state stays, and the other servers already have it. A
   connection replaced by a newer one (4004) changes nothing.
+- A server that is `stopped`, `crashed` or `offline` has no players: the hub
+  empties its player list when it takes that state, since a game that shuts
+  down may send no `playerLeave` for the players it kicks. The relayed
+  `serverStatus` already carries the empty list.
 - The hub keeps a server's last `seq` after any close. The restarted server's
   new `session` resets it to 0, so both ends start again from the beginning.
 - A process killed without shutdown hooks (`kill -9`, the OOM killer, power loss)

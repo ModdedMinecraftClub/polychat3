@@ -87,7 +87,8 @@ final class PolychatListener implements MessageListener {
 
     @Override
     public void systemMessage(S2CSystemMessage message) {
-        show(message.getMessage());
+        // The hub's own messages go to everyone: /polychat silence hides other servers, not broadcasts or restarts
+        gameThread.post(() -> audience.showAll(message.getMessage()));
     }
 
     @Override
@@ -109,7 +110,7 @@ final class PolychatListener implements MessageListener {
                 CommandResult result = PolychatClient.instance().getServer().executeCommand(command);
                 PolychatClient.instance().session().commandResult(message.getId(),
                         Boolean.TRUE.equals(result.getSuccess()), result.getMessage());
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 // Still answer, so the hub isn't left waiting for this id
                 logger.warn("Command " + command + " for the hub failed: " + e);
                 PolychatClient.instance().session().commandResult(message.getId(), false, e.toString());

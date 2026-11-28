@@ -55,6 +55,11 @@ public class PolychatCommand {
         @Argument(name = "player", type = ArgumentType.PLAYER)
         @Executes
         public static void execute(CommandContext ctx) {
+            // @Require should already refuse this, but Forge 1.7.10 never calls it, so the check is made here too
+            if (!checkPermission(ctx)) {
+                ctx.source.sendMessage("You do not have permission to use this command.");
+                return;
+            }
             
             //Here's how we'd retrieve that!
             Player player = ctx.getArgument("player");
@@ -82,6 +87,12 @@ public class PolychatCommand {
         @Argument(name = "player", type = ArgumentType.PLAYER)
         @Executes
         public static void execute(CommandContext ctx) {
+            // @Require should already refuse this, but Forge 1.7.10 never calls it, so the check is made here too
+            if (!checkPermission(ctx)) {
+                ctx.source.sendMessage("You do not have permission to use this command.");
+                return;
+            }
+
             Player player = ctx.getArgument("player");
             PolychatClient mod = PolychatClient.instance();
             if (!mod.mutes().isMuted(player.getUUID())) {

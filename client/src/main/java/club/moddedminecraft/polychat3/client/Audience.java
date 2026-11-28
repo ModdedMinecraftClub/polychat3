@@ -6,8 +6,8 @@ import java.util.Set;
 import computer.heather.goagnostic.api.util.player.Player;
 
 /**
- * The players who see Polychat lines: everyone on this server except those who ran /polychat silence. In memory
- * only, so a restart shows Polychat to everyone again. Game thread only.
+ * The players who see Polychat lines: everyone on this server except those who ran /polychat silence, who still
+ * get the hub's own messages. In memory only, so a restart shows Polychat to everyone again. Game thread only.
  */
 final class Audience {
     /** UUIDs of the players who silenced Polychat. */
@@ -21,6 +21,16 @@ final class Audience {
         } else {
             silenced.add(uuid);
             return true;
+        }
+    }
+
+    /**
+     * Sends a line to every online player, silenced or not. For the hub's own messages (broadcasts, restart
+     * warnings), which /polychat silence must not hide.
+     */
+    void showAll(String line) {
+        for (Player player : PolychatClient.instance().getServer().getPlayers()) {
+            player.sendMessage(line);
         }
     }
 

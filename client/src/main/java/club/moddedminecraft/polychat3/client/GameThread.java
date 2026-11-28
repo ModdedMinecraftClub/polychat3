@@ -27,7 +27,7 @@ final class GameThread {
         while ((task = tasks.poll()) != null) {
             try {
                 task.run();
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 // A broken task mustn't crash the server tick it runs in; log it and run the next
                 logger.error("game thread task failed: " + e);
             }

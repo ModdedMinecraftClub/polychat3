@@ -111,6 +111,27 @@ class RosterTest {
                 roster.entry("a").getPlayers().stream().map(PlayerInfo::getUuid).collect(Collectors.toList()));
     }
 
+    @Test
+    void stoppedServerHasNoPlayers() {
+        // A game kicks its players at shutdown without sending a playerLeave for them
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.update("a", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        roster.update("a", new C2SServerStatus(2, ServerState.STOPPING));
+        assertEquals(1, roster.entry("a").getPlayers().size());
+        roster.update("a", new C2SServerStatus(3, ServerState.STOPPED));
+        assertTrue(roster.entry("a").getPlayers().isEmpty());
+    }
+
+    @Test
+    void crashedServerHasNoPlayers() {
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.update("a", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        roster.update("a", new C2SServerStatus(2, ServerState.CRASHED));
+        assertTrue(roster.entry("a").getPlayers().isEmpty());
+    }
+
+    private static final PlayerInfo ALEX = new PlayerInfo("Alex", "069a79f4-44e9-4726-a5be-fca90e38aaf5");
+
     private static C2SHandshake handshake(String id, ServerState state) {
         return new C2SHandshake(1, id, "Server " + id, "token", 1, state, "#ffffff", id + ".example.org", 20, 0, 0);
     }
