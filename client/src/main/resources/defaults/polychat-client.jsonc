@@ -15,6 +15,9 @@
     "serverAddress" : "localhost",
     //And the port of the above
     "serverPort" : 5005,
+    //Whether to connect with TLS (wss). Only set this to true when the hub is behind a reverse proxy that
+    //handles TLS; serverAddress must then be the name in the proxy's certificate, and serverPort the proxy's port
+    "serverTls" : false,
 
     //The token used to connect to the Polychat3 server/hub
     "token" : "",

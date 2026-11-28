@@ -17,6 +17,7 @@ public class PolychatClientConfig {
 
     private String serverAddress;
     private int serverPort;
+    private boolean serverTls;
     private String token;
     private Map<String, String> commands;
 
@@ -43,6 +44,14 @@ public class PolychatClientConfig {
     }
     public int getServerPort() {
         return serverPort;
+    }
+
+    /**
+     * Whether to connect to the hub with TLS ({@code wss://}), for a hub behind a reverse proxy; false, plain
+     * {@code ws://}, if the key is missing.
+     */
+    public boolean isServerTls() {
+        return serverTls;
     }
     public String getToken() {
         return token;

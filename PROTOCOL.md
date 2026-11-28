@@ -9,10 +9,15 @@ both ends must use the same version.
 
 ## Transport and framing
 
-- WebSocket (RFC 6455) over TCP: `ws://host:port/`. The port is `server_port` in
-  the hub config, 5005 by default. The path is ignored.
-- No TLS: the `handshake` token travels in clear text. Only expose the hub on a
-  private network the game servers share, never on the public internet.
+- WebSocket (RFC 6455) over TCP: `ws://host:port/`. The hub listens on
+  `bind_address` and `server_port` in the hub config, `127.0.0.1` and 5005 by
+  default. The path is ignored.
+- The hub itself speaks no TLS. Over `ws://` the `handshake` token travels in
+  clear text, so only use it on one machine or on a private network the game
+  servers share, never on the public internet.
+- To cross any other network, put a reverse proxy that terminates TLS in front
+  of the hub. Clients then connect to the proxy with `wss://host:port/` and
+  must check its certificate and hostname. The frames are the same either way.
 - One text frame is one UTF-8 JSON object with a string `type`. No batching, no
   binary frames.
 - Field names are camelCase, the same as the Java fields. `type` is the class

@@ -20,8 +20,12 @@ public final class WebSocketEndpoint extends WebSocketServer {
 
     private final Hub hub;
 
-    public WebSocketEndpoint(int port, Hub hub) {
-        super(new InetSocketAddress(port), Collections.singletonList(new Draft_6455(
+    /**
+     * @param address the address to listen on, from {@code bind_address}: 127.0.0.1 for this machine only, 0.0.0.0
+     *                for every address
+     */
+    public WebSocketEndpoint(String address, int port, Hub hub) {
+        super(new InetSocketAddress(address, port), Collections.singletonList(new Draft_6455(
                 Collections.emptyList(),
                 Collections.singletonList(new org.java_websocket.protocols.Protocol("")),
                 Protocol.MAX_FRAME_BYTES)));
@@ -34,7 +38,7 @@ public final class WebSocketEndpoint extends WebSocketServer {
 
     @Override
     public void onStart() {
-        LOG.info("WebSocket endpoint listening on port {}", getPort());
+        LOG.info("WebSocket endpoint listening on {} port {}", getAddress().getHostString(), getPort());
     }
 
     @Override

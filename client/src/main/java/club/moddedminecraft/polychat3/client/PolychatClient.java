@@ -61,8 +61,10 @@ public class PolychatClient extends GoAgnosticMod{
         CONFIG = ConfigLoader.load(Paths.get("config/polychat-client.jsonc"), PolychatClientConfig.class, "/defaults/polychat-client.jsonc");
         CONFIG.validate();
 
-        // The hub's address, e.g. ws://localhost:5005
-        URI hub = URI.create("ws://" + CONFIG.getServerAddress() + ":" + CONFIG.getServerPort());
+        // The hub's address, e.g. ws://localhost:5005. With wss:// Java-WebSocket does the TLS and checks the
+        // certificate and its hostname itself
+        String scheme = CONFIG.isServerTls() ? "wss://" : "ws://";
+        URI hub = URI.create(scheme + CONFIG.getServerAddress() + ":" + CONFIG.getServerPort());
         JavaWebSocketTransport transport = new JavaWebSocketTransport(hub, logger);
 
         // The wire wants the Minecraft colour name, dark_blue, not the enum name, DARK_BLUE

@@ -9,6 +9,7 @@ public class Config {
     //These match the exact names in the jsonc config
     private String server_token;
     private int server_port;
+    private String bind_address = "127.0.0.1";
     private List<String> modules;
     private int command_timeout_s = 10;
 
@@ -18,6 +19,14 @@ public class Config {
     }
     public int getPort() {
         return server_port;
+    }
+
+    /**
+     * The address the polychat server listens on: 127.0.0.1 if the key is missing, so only programs on the same
+     * machine can connect. 0.0.0.0 means every address of the machine.
+     */
+    public String getBindAddress() {
+        return bind_address;
     }
 
     /** The modules to enable, in order; none if the key is missing, as in a config file from before modules. */
@@ -42,6 +51,9 @@ public class Config {
         }
         if (server_port < 1 || server_port > 65535) {
             throw new IllegalArgumentException("server_port must be 1 to 65535, is " + server_port);
+        }
+        if (bind_address == null || bind_address.trim().isEmpty()) {
+            throw new IllegalArgumentException("bind_address must be set");
         }
         if (command_timeout_s < 1) {
             throw new IllegalArgumentException("command_timeout_s must be at least 1, is " + command_timeout_s);

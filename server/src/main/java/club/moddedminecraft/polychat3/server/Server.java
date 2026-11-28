@@ -48,7 +48,7 @@ public class Server {
             return;
         }
 
-        WebSocketEndpoint endpoint = new WebSocketEndpoint(config.getPort(), hub);
+        WebSocketEndpoint endpoint = new WebSocketEndpoint(config.getBindAddress(), config.getPort(), hub);
         // Closes every connection with 1001, so game servers know to reconnect
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try {

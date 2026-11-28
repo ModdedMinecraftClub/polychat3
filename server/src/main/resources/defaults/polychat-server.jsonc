@@ -1,6 +1,11 @@
 {
     //The token every game server uses to connect to the polychat server; must be set
     "server_token" : "",
+    //The address the polychat server listens on. 127.0.0.1 lets only this machine connect: use it when every
+    //game server runs here, or when a reverse proxy on this machine handles wss. Use this machine's address on a
+    //private network when game servers on other machines connect. 0.0.0.0 means every address: never do that on a
+    //machine the public internet can reach, since the connection is not encrypted
+    "bind_address" : "127.0.0.1",
     //The port the polychat server listens on
     "server_port" : 5005,
     //The modules to switch on, in order, for example ["broadcasts", "console"]
