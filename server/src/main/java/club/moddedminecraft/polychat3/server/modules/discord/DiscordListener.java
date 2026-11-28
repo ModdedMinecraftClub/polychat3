@@ -69,7 +69,8 @@ final class DiscordListener extends ListenerAdapter {
      * /online lists every game server and who is on it; /tps and /restart run a fixed command on one game server,
      * and /exec runs the command the person typed, on one game server or, with "all" as the server, on every one
      * that is running. /reload reads the bot's config file again and answers at once, only to the person who ran
-     * it. /restart, /exec and /reload are refused unless the person holds an admin role.
+     * it. /mute and /unmute stop and allow a player's chat on every game server, and also answer only the person
+     * who ran them. /restart, /exec, /reload, /mute and /unmute are refused unless the person holds an admin role.
      */
     @Override
     public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
@@ -121,6 +122,20 @@ final class DiscordListener extends ListenerAdapter {
             // Sent in one place, so the answer is hidden from everyone else whichever way the reload went
             event.reply(reply).setEphemeral(true).queue();
         }
+        if (event.getName().equals("mute")) {
+            if (!isAdmin(event)) {
+                event.reply("You may not use /mute.").setEphemeral(true).queue();
+                return;
+            }
+            mute(event, true);
+        }
+        if (event.getName().equals("unmute")) {
+            if (!isAdmin(event)) {
+                event.reply("You may not use /unmute.").setEphemeral(true).queue();
+                return;
+            }
+            mute(event, false);
+        }
     }
 
     /**
@@ -136,6 +151,46 @@ final class DiscordListener extends ListenerAdapter {
             roles.add(role.getId());
         }
         return Admins.isAdmin(module.adminRoleIds(), roles);
+    }
+
+    /**
+     * Mutes or unmutes the player a /mute or /unmute names, and answers only the person who ran it. The player is
+     * someone online on any game server with that name; when nobody is, the text goes to the hub as it is, which
+     * takes it if it is a UUID. A name that players with different UUIDs share is refused.
+     *
+     * @param muted true for /mute, false for /unmute.
+     */
+    private void mute(SlashCommandInteractionEvent event, boolean muted) {
+        String typed = event.getOption("player").getAsString().trim();
+        String by = event.getUser().getId();
+        event.deferReply(true).queue();
+        context.serverList().thenAccept(servers -> {
+            List<String> uuids = Players.uuidsNamed(servers, typed);
+            if (uuids.size() > 1) {
+                answerHidden(event, DiscordFormats.muteAmbiguous(typed, uuids));
+                return;
+            }
+            String target = uuids.isEmpty() ? typed : uuids.get(0);
+            // The name as the game spells it, also when a UUID was typed; what was typed when they aren't online
+            String online = Players.nameOf(servers, target);
+            String name = online != null ? online : typed;
+            context.mute(target, muted, by).whenComplete((changed, error) -> {
+                // An error here means the hub refused target: it is not a UUID
+                String reply = error != null ? DiscordFormats.muteFailed(typed)
+                        : DiscordFormats.muteDone(name, target, muted, changed);
+                answerHidden(event, reply);
+            });
+        }).exceptionally(error -> {
+            // Without this a mistake above would be lost, with no log line and "thinking" left for good
+            LOG.error("Couldn't answer /{} from {}", event.getName(), event.getUser().getName(), error);
+            answerHidden(event, "Something went wrong, see the hub log.");
+            return null;
+        });
+    }
+
+    /** Puts text in place of "thinking" in a reply only the person who ran the command sees. */
+    private static void answerHidden(SlashCommandInteractionEvent event, String text) {
+        event.getHook().editOriginal(text).setAllowedMentions(Collections.emptySet()).queue();
     }
 
     /** Answers a slash command with "thinking", then with the result of a command run on one game server. */

@@ -112,7 +112,12 @@ public class DiscordModule implements Module {
                         Commands.slash("exec", "Run a console command on a game server")
                                 .addOption(OptionType.STRING, "server", "The server's id, for example a5, or all", true)
                                 .addOption(OptionType.STRING, "command", "The command you want to run", true),
-                        Commands.slash("reload", "Read the bot's config file again"))
+                        Commands.slash("reload", "Read the bot's config file again"),
+                        Commands.slash("mute", "Mute a player on every server").addOption(OptionType.STRING, "player",
+                                "The player's name if they are online, or their UUID", true),
+                        Commands.slash("unmute", "Unmute a player on every server").addOption(OptionType.STRING,
+                                "player",
+                                "The player's name if they are online, or their UUID", true))
                 .queue();
     }
 

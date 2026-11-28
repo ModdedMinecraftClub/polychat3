@@ -87,6 +87,20 @@ public final class ModuleContext {
     }
 
     /**
+     * Mutes or unmutes a player on every game server, as a staff member does in game.
+     *
+     * @param target the player's Minecraft UUID, dashed.
+     * @param muted true to mute, false to unmute.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with true if the mute list changed and false if it already was that way,
+     *         or exceptionally with IllegalArgumentException if target isn't a dashed UUID.
+     * @see Hub#mute
+     */
+    public CompletableFuture<Boolean> mute(String target, boolean muted, String by) {
+        return hub.mute(target, muted, by);
+    }
+
+    /**
      * Runs a task on the hub thread every period, the first time one period from now.
      *
      * @return its handle; cancel(false) stops it, for example in the module's disable().

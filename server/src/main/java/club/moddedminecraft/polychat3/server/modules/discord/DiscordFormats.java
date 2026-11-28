@@ -25,6 +25,10 @@ final class DiscordFormats {
      * the reply inside {@link #MESSAGE_LIMIT}.
      */
     static final int MAX_REASON = 900;
+    /** The most characters of a player name or UUID a mute reply repeats. A UUID is 36 long, a name at most 16. */
+    static final int MAX_PLAYER = 40;
+    /** The most UUIDs a mute reply lists when players share a name. */
+    static final int MAX_UUIDS = 5;
 
     private DiscordFormats() {
     }
@@ -156,6 +160,56 @@ final class DiscordFormats {
             why = why.substring(0, MAX_REASON);
         }
         return "Config not reloaded, the old one stays in use: " + plain(why);
+    }
+
+    /**
+     * The reply to /mute or /unmute once the hub has done it.
+     *
+     * @param name the player's name, or what the person typed when the player isn't online; a UUID in that case.
+     * @param uuid the player's UUID, which the hub accepted.
+     * @param muted true for /mute, false for /unmute.
+     * @param changed false if the player already was that way.
+     */
+    static String muteDone(String name, String uuid, boolean muted, boolean changed) {
+        String code = "`" + uuid.toLowerCase(Locale.ROOT) + "`";
+        // The UUID is always shown: it is the only way to name the player once they are offline
+        String who = name.equalsIgnoreCase(uuid) ? code : player(name) + " (" + code + ")";
+        if (!changed) {
+            return who + (muted ? " was already muted." : " was not muted.");
+        }
+        if (!muted) {
+            return "Unmuted " + who + ".";
+        }
+        return "Muted " + who + ". Once they are offline, /unmute needs that UUID.";
+    }
+
+    /** The reply to /mute or /unmute when what was typed is neither the name of someone online nor a UUID. */
+    static String muteFailed(String typed) {
+        return "No player called " + player(typed)
+                + " is online. A player who is offline can only be muted or unmuted by their UUID.";
+    }
+
+    /**
+     * The reply to /mute or /unmute when players with different UUIDs share the name, so it can't be told which
+     * one is meant. At most {@link #MAX_UUIDS} UUIDs are listed.
+     */
+    static String muteAmbiguous(String typed, List<String> uuids) {
+        List<String> shown = new ArrayList<>();
+        for (String uuid : uuids.subList(0, Math.min(uuids.size(), MAX_UUIDS))) {
+            // Not in a code span: these come from the game servers and no one has checked them yet
+            shown.add(player(uuid));
+        }
+        String list = String.join(", ", shown);
+        if (uuids.size() > MAX_UUIDS) {
+            list += " and " + (uuids.size() - MAX_UUIDS) + " more";
+        }
+        return uuids.size() + " players called " + player(typed)
+                + " are online. Use the UUID of the one you mean: " + list;
+    }
+
+    /** A player name or UUID from outside, cut at {@link #MAX_PLAYER} and shown as typed. */
+    private static String player(String text) {
+        return plain(text.length() > MAX_PLAYER ? text.substring(0, MAX_PLAYER) : text);
     }
 
     /** @return true for a state in which the server's process is up, so its player count means something. */

@@ -267,6 +267,28 @@ public final class Hub {
         return result;
     }
 
+    /**
+     * Mutes or unmutes a player, for a module, such as Discord's /mute. Safe from any thread: it only posts to the
+     * hub thread.
+     *
+     * @param target the player's Minecraft UUID, dashed.
+     * @param muted true to mute, false to unmute.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with true if the mute list changed and false if it already was that way,
+     *         or exceptionally with IllegalArgumentException if target isn't a dashed UUID.
+     */
+    public CompletableFuture<Boolean> mute(String target, boolean muted, String by) {
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        thread.execute(logged(() -> {
+            try {
+                result.complete(setMuted(target, muted, by, "a module"));
+            } catch (IllegalArgumentException e) {
+                result.completeExceptionally(e);
+            }
+        }));
+        return result;
+    }
+
     /** Sends a protocolError saying why, then closes with closeCode. */
     private void refuse(Connection connection, int closeCode, String code, String message) {
         if (connection.getState() == Connection.State.CLOSING || !connection.isOpen()) {
@@ -368,21 +390,31 @@ public final class Hub {
         }
     }
 
-    /**
-     * A staff member muted or unmuted a player, as in PROTOCOL.md "Mutes". A change goes to every game server,
-     * including the one it came from.
-     */
+    /** A staff member muted or unmuted a player in game, as in PROTOCOL.md "Mutes". */
     private void mute(String id, C2SMute event) {
-        String target;
         try {
-            target = Mutes.normalise(event.getTarget());
-            if (mutes.set(target, event.isMuted())) {
-                LOG.info("{} {} {} on {}", event.getBy(), event.isMuted() ? "muted" : "unmuted", target, id);
-                broadcast(new S2CMute(target, event.isMuted(), event.getBy()), null);
-            }
+            setMuted(event.getTarget(), event.isMuted(), event.getBy(), id);
         } catch (IllegalArgumentException e) {
             LOG.warn("Ignoring a mute from {}: target {} is not a UUID", id, event.getTarget());
         }
+    }
+
+    /**
+     * Mutes or unmutes a player, as in PROTOCOL.md "Mutes". A change goes to every game server, including the one
+     * it came from; no change sends nothing.
+     *
+     * @param where who asked, for the log: a game server's id, or "a module".
+     * @return true if the mute list changed.
+     * @throws IllegalArgumentException if target isn't a dashed UUID.
+     */
+    private boolean setMuted(String target, boolean muted, String by, String where) {
+        String uuid = Mutes.normalise(target);
+        boolean changed = mutes.set(uuid, muted);
+        if (changed) {
+            LOG.info("{} {} {} on {}", by, muted ? "muted" : "unmuted", uuid, where);
+            broadcast(new S2CMute(uuid, muted, by), null);
+        }
+        return changed;
     }
 
     /**

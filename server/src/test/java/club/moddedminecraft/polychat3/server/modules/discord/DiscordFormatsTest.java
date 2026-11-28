@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import org.junit.jupiter.api.Test;
 
@@ -272,5 +273,77 @@ class DiscordFormatsTest {
     @Test
     void plainTextIsLeftAlone() {
         assertEquals("`[A5]` Steve: 2 + 2 = 4, ok?", DiscordFormats.chat("a5", "Steve", "2 + 2 = 4, ok?"));
+    }
+
+    private static final String STEVE_UUID = "069a79f4-44e9-4726-a5be-fca90e38aaf5";
+    private static final String OTHER_UUID = "00000000-0000-0000-0000-000000000001";
+
+    @Test
+    void aMuteByNameShowsTheNameAndTheUuid() {
+        assertEquals("Muted Steve (`" + STEVE_UUID + "`). Once they are offline, /unmute needs that UUID.",
+                DiscordFormats.muteDone("Steve", STEVE_UUID, true, true));
+        assertEquals("Unmuted Steve (`" + STEVE_UUID + "`).",
+                DiscordFormats.muteDone("Steve", STEVE_UUID, false, true));
+    }
+
+    @Test
+    void aMuteByUuidShowsTheUuidOnceInLowerCase() {
+        assertEquals("Muted `" + STEVE_UUID + "`. Once they are offline, /unmute needs that UUID.",
+                DiscordFormats.muteDone(STEVE_UUID.toUpperCase(Locale.ROOT), STEVE_UUID, true, true));
+        assertEquals("Unmuted `" + STEVE_UUID + "`.",
+                DiscordFormats.muteDone(STEVE_UUID, STEVE_UUID.toUpperCase(Locale.ROOT), false, true));
+    }
+
+    @Test
+    void aMuteThatChangedNothingSaysSo() {
+        assertEquals("Steve (`" + STEVE_UUID + "`) was already muted.",
+                DiscordFormats.muteDone("Steve", STEVE_UUID, true, false));
+        assertEquals("Steve (`" + STEVE_UUID + "`) was not muted.",
+                DiscordFormats.muteDone("Steve", STEVE_UUID, false, false));
+        assertEquals("`" + STEVE_UUID + "` was not muted.",
+                DiscordFormats.muteDone(STEVE_UUID, STEVE_UUID, false, false));
+    }
+
+    @Test
+    void aMuteThatFoundNobodySaysHowToNameSomeoneOffline() {
+        assertEquals("No player called Steve is online. A player who is offline can only be muted or unmuted by "
+                + "their UUID.", DiscordFormats.muteFailed("Steve"));
+    }
+
+    @Test
+    void aNameSharedByTwoPlayersListsBothUuids() {
+        assertEquals("2 players called Steve are online. Use the UUID of the one you mean: " + STEVE_UUID + ", "
+                + OTHER_UUID, DiscordFormats.muteAmbiguous("Steve", Arrays.asList(STEVE_UUID, OTHER_UUID)));
+    }
+
+    @Test
+    void aNameSharedByManyListsOnlyTheFirstUuids() {
+        List<String> uuids = new ArrayList<>();
+        for (int i = 0; i < DiscordFormats.MAX_UUIDS + 3; i++) {
+            uuids.add("00000000-0000-0000-0000-00000000000" + i);
+        }
+        String reply = DiscordFormats.muteAmbiguous("Steve", uuids);
+        assertTrue(reply.startsWith("8 players called Steve are online."), reply);
+        assertTrue(reply.contains("00000000-0000-0000-0000-000000000004"), reply);
+        assertFalse(reply.contains("00000000-0000-0000-0000-000000000005"), reply);
+        assertTrue(reply.endsWith(" and 3 more"), reply);
+    }
+
+    @Test
+    void whatWasTypedForAPlayerIsEscapedAndCutInEveryMuteReply() {
+        StringBuilder typed = new StringBuilder("**x**");
+        for (int i = 0; i < 6000; i++) {
+            typed.append('_');
+        }
+        List<String> replies = Arrays.asList(
+                DiscordFormats.muteDone(typed.toString(), STEVE_UUID, true, true),
+                DiscordFormats.muteFailed(typed.toString()),
+                DiscordFormats.muteAmbiguous(typed.toString(), Arrays.asList(typed.toString(), "`@everyone`")));
+        for (String reply : replies) {
+            assertTrue(reply.contains("\\*\\*x\\*\\*"), reply);
+            assertTrue(reply.length() <= 400, "length " + reply.length());
+        }
+        // A UUID nobody has checked can't open or close a code span
+        assertTrue(replies.get(2).contains("\\`@everyone\\`"), replies.get(2));
     }
 }
