@@ -193,6 +193,9 @@ When a frame fails to decode, the receiver logs a warning and sends
 with 4005. Before any protocol close, the hub sends `protocolError` so the
 client's log says why.
 
+A `protocolError` for a refused `handshake` never quotes the frame, and the hub
+never writes that frame to its log: it holds the token.
+
 ## Handshake
 
 1. The client opens the socket and sends `handshake` at once, then nothing until

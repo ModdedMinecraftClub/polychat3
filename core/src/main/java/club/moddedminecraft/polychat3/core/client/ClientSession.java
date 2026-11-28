@@ -347,14 +347,14 @@ public final class ClientSession {
     }
 
     /**
-     * Wraps a session task so an exception, such as one thrown by the mod's listener or players supplier, goes to
-     * {@code listener.error} with its stack trace instead of being lost by the executor.
+     * Wraps a session task so an exception or an Error, such as one thrown by the mod's listener or players supplier,
+     * goes to {@code listener.error} with its stack trace instead of being lost by the executor.
      */
     private Runnable logged(Runnable task) {
         return () -> {
             try {
                 task.run();
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 StringWriter trace = new StringWriter();
                 e.printStackTrace(new PrintWriter(trace));
                 listener.error("session task failed: " + trace.toString());

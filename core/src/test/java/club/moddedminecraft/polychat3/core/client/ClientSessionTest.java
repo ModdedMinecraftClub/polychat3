@@ -135,6 +135,22 @@ class ClientSessionTest {
         assertTrue(transport.sent.get(transport.sent.size() - 1).contains("\"heartbeat\""), "still sending");
     }
 
+    /** An Error, such as a class a game doesn't have, is reported the same way and the session keeps going. */
+    @Test
+    void taskThatThrowsAnErrorGoesToListenerError() throws Exception {
+        ClientSession broken = new ClientSession("a5", "All the Mods 5", "secret", "yellow", "a5.example.net", 40,
+                transport, listener, () -> {
+                    throw new NoClassDefFoundError("a class this game doesn't have");
+                }, thread);
+        broken.onOpen();
+        broken.onFrame(PayloadCodec.encode(new S2CHandshakeAccepted(Protocol.VERSION, 1, 0,
+                Collections.<S2CServerEntry>emptyList())));
+        broken.heartbeat();
+        sync();
+        assertEquals(Collections.singletonList("error"), listener.heard);
+        assertTrue(transport.sent.get(transport.sent.size() - 1).contains("\"heartbeat\""), "still sending");
+    }
+
     /** The mod's 5-minute playerList reads the same supplier as the one after handshakeAccepted, and isn't buffered. */
     @Test
     void playerListSendsTheCurrentPlayers() throws Exception {

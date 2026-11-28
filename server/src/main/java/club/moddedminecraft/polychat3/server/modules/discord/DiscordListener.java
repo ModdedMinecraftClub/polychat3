@@ -9,6 +9,7 @@ import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import club.moddedminecraft.polychat3.core.Protocol;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.server.module.ModuleContext;
 
@@ -78,7 +79,7 @@ final class DiscordListener extends ListenerAdapter {
             event.deferReply().queue();
             context.serverList().thenAccept(servers -> {
                 event.getHook().editOriginal(DiscordFormats.online(servers)).queue();
-            });
+            }).exceptionally(error -> failed(event, error));
         }
         if (event.getName().equals("tps")) {
             String server = event.getOption("server").getAsString().toLowerCase(Locale.ROOT);
@@ -180,22 +181,42 @@ final class DiscordListener extends ListenerAdapter {
                         : DiscordFormats.muteDone(name, target, muted, changed);
                 answerHidden(event, reply);
             });
-        }).exceptionally(error -> {
-            // Without this a mistake above would be lost, with no log line and "thinking" left for good
-            LOG.error("Couldn't answer /{} from {}", event.getName(), event.getUser().getName(), error);
-            answerHidden(event, "Something went wrong, see the hub log.");
-            return null;
-        });
+        }).exceptionally(error -> failed(event, error));
     }
 
-    /** Puts text in place of "thinking" in a reply only the person who ran the command sees. */
+    /**
+     * Puts text in place of "thinking". Only the person who ran the command sees it when the "thinking" was hidden,
+     * as deferReply(true) makes it.
+     */
     private static void answerHidden(SlashCommandInteractionEvent event, String text) {
         event.getHook().editOriginal(text).setAllowedMentions(Collections.emptySet()).queue();
     }
 
-    /** Answers a slash command with "thinking", then with the result of a command run on one game server. */
+    /**
+     * What a command's chain ends with, as {@code .exceptionally(error -> failed(event, error))}. Without it a
+     * mistake inside the chain would be lost, with no log line and "thinking" left for good. Logs the mistake and
+     * says in place of "thinking" that something went wrong.
+     *
+     * @return null, always: exceptionally wants a value to carry on with, and these chains carry none.
+     */
+    private static Void failed(SlashCommandInteractionEvent event, Throwable error) {
+        LOG.error("Couldn't answer /{} from {}", event.getName(), event.getUser().getName(), error);
+        answerHidden(event, "Something went wrong, see the hub log.");
+        return null;
+    }
+
+    /**
+     * Answers a slash command with "thinking", then with the result of a command run on one game server. Text that
+     * can't be a server id is refused first, in a reply only the person who ran the command sees, and is never
+     * repeated back: Discord lets a person type thousands of characters there, more than one message holds.
+     */
     private void run(SlashCommandInteractionEvent event, String server, String name, String defaultCommand,
             List<String> args) {
+        // Before deferReply: a command can be answered only once, and "thinking" is already an answer
+        if (!Protocol.SERVER_ID.matcher(server).matches()) {
+            event.reply(DiscordFormats.notAServer()).setEphemeral(true).queue();
+            return;
+        }
         event.deferReply().queue();
         answer(event, server, name, defaultCommand, args);
     }
@@ -218,7 +239,7 @@ final class DiscordListener extends ListenerAdapter {
             if (asked == 0) {
                 event.getHook().sendMessage("No game server is running.").queue();
             }
-        });
+        }).exceptionally(error -> failed(event, error));
     }
 
     /**

@@ -42,6 +42,8 @@ public class Server {
             ModuleLoader.enable(modules, hub);
         } catch (Exception e) {
             System.err.println("Can't start modules: " + e.getMessage());
+            // The message alone can be "null"; the trace says where it went wrong
+            e.printStackTrace();
             System.exit(1);
             return;
         }

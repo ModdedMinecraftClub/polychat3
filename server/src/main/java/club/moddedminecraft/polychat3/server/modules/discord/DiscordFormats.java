@@ -134,6 +134,14 @@ final class DiscordFormats {
     }
 
     /**
+     * The reply when what was typed as a server can't be a server id. It doesn't repeat what was typed, which may
+     * be far longer than one message holds.
+     */
+    static String notAServer() {
+        return "That is not a server id. Use an id that /online shows, for example a5.";
+    }
+
+    /**
      * The reply to /reload when the config that was read is in use.
      *
      * @param needRestart the names of the settings that changed in the file but are only used after the hub is

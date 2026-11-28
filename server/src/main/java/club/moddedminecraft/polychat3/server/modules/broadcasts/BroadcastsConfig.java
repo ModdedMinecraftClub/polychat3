@@ -27,5 +27,10 @@ public class BroadcastsConfig {
         } else if (messages == null || messages.isEmpty()) {
             throw new IllegalArgumentException("messages must list at least one message");
         }
+        for (String message : messages) {
+            if (message == null || message.trim().isEmpty()) {
+                throw new IllegalArgumentException("messages must hold text, has an empty or missing one");
+            }
+        }
     }
 }

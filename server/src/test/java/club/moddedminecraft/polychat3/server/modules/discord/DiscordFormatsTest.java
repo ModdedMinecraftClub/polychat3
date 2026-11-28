@@ -346,4 +346,11 @@ class DiscordFormatsTest {
         // A UUID nobody has checked can't open or close a code span
         assertTrue(replies.get(2).contains("\\`@everyone\\`"), replies.get(2));
     }
+
+    @Test
+    void notAServerSaysWhereToFindAnId() {
+        // It takes nothing that was typed, so it can't grow past one message
+        assertEquals("That is not a server id. Use an id that /online shows, for example a5.",
+                DiscordFormats.notAServer());
+    }
 }

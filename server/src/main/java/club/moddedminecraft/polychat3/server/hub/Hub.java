@@ -319,12 +319,15 @@ public final class Hub {
         dispatcher.dispatch(frame);
     }
 
-    /** Wraps a hub task so an exception is logged instead of silently lost by the executor. */
+    /**
+     * Wraps a hub task so an exception or an Error is logged instead of silently lost by the executor, which would
+     * also stop a repeating task for good.
+     */
     private static Runnable logged(Runnable task) {
         return () -> {
             try {
                 task.run();
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | Error e) {
                 LOG.error("Hub task failed", e);
             }
         };
@@ -334,8 +337,10 @@ public final class Hub {
      * A frame after the handshake. Acknowledges every event, as in PROTOCOL.md "Sequence numbers,
      * acknowledgements and replay". An event that isn't a duplicate is first relayed to every other game server,
      * and a {@code commandResult} completes the command it answers. Any valid frame counts as hearing from the
-     * server and brings an {@code unresponsive} one back. Closes the connection after too many invalid frames in a
-     * row.
+     * server and brings an {@code unresponsive} one back: the other servers are told its state again, unless the
+     * frame is a {@code serverStatus} that tells them a new one itself. A {@code protocolError} from the client is
+     * logged, since it means the hub sent a frame the client refused. Closes the connection after too many invalid
+     * frames in a row.
      */
     private void receive(Connection connection, String frame) {
         Payload payload;
@@ -353,8 +358,14 @@ public final class Hub {
         }
         connection.validFrame();
         String id = connection.getHandshake().getServer();
-        if (roster.heard(id, System.nanoTime())) {
+        // heard also records the time, so it runs on its own line and never behind an &&, which could skip it
+        boolean back = roster.heard(id, System.nanoTime());
+        if (back && !relaysOwnStatus(id, payload)) {
             sendRelayed(relay.status(roster.entry(id)), connection);
+        }
+        if (payload instanceof ProtocolError) {
+            ProtocolError error = (ProtocolError) payload;
+            LOG.warn("{} sent {}: {}", id, error.getCode(), error.getMessage());
         }
         if (!(payload instanceof C2SEvent)) {
             // heartbeat and protocolError aren't events, so no ack
@@ -451,13 +462,30 @@ public final class Hub {
         return true;
     }
 
+    /**
+     * @return true if payload is a {@code serverStatus} that {@link #receive} is about to apply and relay: one that
+     * isn't a duplicate and doesn't carry a state only the hub sets. When such a frame is the one that brings an
+     * {@code unresponsive} server back, the other servers need no {@code serverStatus} for the state it had before:
+     * the frame's own state follows at once.
+     */
+    private boolean relaysOwnStatus(String id, Payload payload) {
+        if (!(payload instanceof C2SServerStatus)) {
+            return false;
+        }
+        C2SServerStatus status = (C2SServerStatus) payload;
+        return !status.getState().hubOnly() && sequences.last(id) < status.getSeq();
+    }
+
     /** The first frame. Accepts or refuses the handshake, as in PROTOCOL.md "Handshake". */
     private void handshake(Connection connection, String frame) {
         Payload payload;
         try {
             payload = PayloadCodec.C2S.decode(frame);
         } catch (ProtocolException e) {
-            refuse(connection, Protocol.CLOSE_BAD_HANDSHAKE, "bad_handshake", e.getMessage());
+            // Never e.getMessage() here: it quotes the frame, and a handshake frame holds the token
+            refuse(connection, Protocol.CLOSE_BAD_HANDSHAKE, "bad_handshake",
+                    "not a valid handshake for protocol version " + Protocol.VERSION
+                            + "; the mod and the hub must be the same release");
             return;
         }
         if (!(payload instanceof C2SHandshake)) {
