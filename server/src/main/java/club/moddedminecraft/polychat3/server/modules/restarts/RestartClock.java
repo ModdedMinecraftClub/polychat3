@@ -1,0 +1,114 @@
+package club.moddedminecraft.polychat3.server.modules.restarts;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import club.moddedminecraft.polychat3.core.payloads.ServerState;
+
+/**
+ * One scheduled server's clock: when its restart is due, which warnings its players have had, and what to do now.
+ * It never reads a clock itself: every method is given the time, in whole seconds on the hub's own clock, so a
+ * test need not wait. Hub thread only.
+ */
+final class RestartClock {
+    /** What tick asks its caller to do. */
+    enum Action {
+        /** Nothing is due. */
+        NOTHING,
+        /** Tell the server's players how long is left; secondsLeft gives the time. */
+        WARN,
+        /** Stop the server now. */
+        STOP
+    }
+
+    /** Seconds the server runs between two restarts. */
+    private final long period;
+    /** Seconds before a restart at which players are told, largest first. */
+    private final List<Integer> marks;
+    /** True while the last state heard is started, so false while the server is offline or unresponsive. */
+    private boolean up;
+    /** When the restart is due. Null while the server has no clock: before its first started and after a stop. */
+    private Long deadline;
+    /** Index in marks of the next warning to give. */
+    private int next;
+
+    /**
+     * @param period seconds the server runs between two restarts.
+     * @param warnings seconds before a restart at which players are told, in any order.
+     */
+    RestartClock(long period, List<Integer> warnings) {
+        this.period = period;
+        this.marks = new ArrayList<>(warnings);
+        this.marks.sort(Collections.reverseOrder());
+    }
+
+    /**
+     * Takes in a state the server reported, or one the hub gave it.
+     *
+     * Started gives a server without a clock a new one, a whole period long. A server that is started again after
+     * offline or unresponsive keeps its clock, since it never stopped, but gets at least its longest warning, so
+     * its players are never stopped without a countdown. Offline and unresponsive keep the clock. Every other
+     * state means the server stopped or is starting, and ends the clock.
+     */
+    void status(ServerState state, long now) {
+        if (state == ServerState.STARTED) {
+            if (deadline == null) {
+                deadline = now + period;
+                next = 0;
+            } else if (!up) {
+                // It never stopped, so the clock stays, but its players get a whole countdown
+                deadline = Math.max(deadline, now + longestWarning());
+                next = 0;
+            }
+            up = true;
+        } else if (state == ServerState.OFFLINE || state == ServerState.UNRESPONSIVE) {
+            up = false;
+        } else {
+            up = false;
+            deadline = null;
+        }
+    }
+
+    /**
+     * Says what is due now. The module calls it about once a second for each scheduled server.
+     *
+     * Nothing is due for a server that isn't up or has no clock. When the restart time has come it ends the clock,
+     * so STOP is given once. Before that it gives WARN when one or more warnings came due since the last call:
+     * once however many, so a server whose clock starts inside its warnings is told once, not once for each.
+     */
+    Action tick(long now) {
+        if (!up || deadline == null) {
+            return Action.NOTHING;
+        }
+        if (now >= deadline) {
+            // Ended first, so the next tick has nothing to stop
+            deadline = null;
+            return Action.STOP;
+        }
+        // Moves past every warning that is due, so several due at once are one warning
+        boolean crossed = false;
+        while (next < marks.size() && secondsLeft(now) <= marks.get(next)) {
+            next++;
+            crossed = true;
+        }
+        return crossed ? Action.WARN : Action.NOTHING;
+    }
+
+    /**
+     * Seconds until the restart, for a warning's text.
+     *
+     * @return 0 if the restart is overdue or the server has no clock.
+     */
+    long secondsLeft(long now) {
+        if (deadline == null) {
+            return 0;
+        }
+        return Math.max(0, deadline - now);
+    }
+
+    /** The longest warning in seconds, or 0 if there are no warnings. */
+    private long longestWarning() {
+        return marks.isEmpty() ? 0 : marks.get(0);
+    }
+}

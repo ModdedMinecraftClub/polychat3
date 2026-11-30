@@ -164,6 +164,24 @@ public final class Hub {
     }
 
     /**
+     * Sends a systemMessage to one game server only, for a module, such as the countdown before that server's
+     * restart. A server that isn't connected misses it: nothing is kept for later. Safe from any thread: it only
+     * posts to the hub thread.
+     *
+     * @param server the game server's id, for example {@code a5}.
+     */
+    public void systemMessageTo(String server, String message, S2CSystemMessage.Kind kind) {
+        thread.execute(logged(() -> {
+            Connection connection = servers.get(server);
+            if (connection == null || connection.getState() != Connection.State.ACTIVE) {
+                return;
+            }
+            S2CSystemMessage frame = new S2CSystemMessage(message, kind);
+            connection.send(frame);
+        }));
+    }
+
+    /**
      * Runs a module's task on the hub thread every period, the first time one period from now. An exception is logged
      * and the task keeps running.
      *

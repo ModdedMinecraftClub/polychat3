@@ -1,0 +1,12 @@
+{
+    //Seconds before a restart at which the players on that server are told, for example 300 for 5 minutes
+    //before; [] restarts a server without a warning
+    "warnings_s" : [300, 60, 30, 10],
+    //The game servers to restart, and how many hours each runs between two restarts, counted from when the
+    //polychat server sees it started; a fraction such as 0.5 works. Nothing is restarted while this is empty.
+    //For example:
+    //    { "id" : "a5", "every_hours" : 6 },
+    //    { "id" : "t17", "every_hours" : 12 }
+    "servers" : [
+    ]
+}

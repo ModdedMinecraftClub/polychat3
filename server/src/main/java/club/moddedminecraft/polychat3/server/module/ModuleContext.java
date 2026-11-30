@@ -35,6 +35,16 @@ public final class ModuleContext {
     }
 
     /**
+     * Sends a systemMessage to one game server only, such as the countdown before that server's restart. A server
+     * that isn't connected misses it.
+     *
+     * @param server the game server's id, for example a5.
+     */
+    public void systemMessageTo(String server, String message, S2CSystemMessage.Kind kind) {
+        hub.systemMessageTo(server, message, kind);
+    }
+
+    /**
      * Runs a command on one game server.
      *
      * @return completed on the hub thread with the server's commandResult, or exceptionally with CommandFailed.

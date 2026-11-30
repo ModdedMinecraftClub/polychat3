@@ -169,7 +169,8 @@ and otherwise ignores a `serverStatus` with one.
   empty `args` leave no trailing space. It runs that console command and answers
   with `commandResult`.
 - `systemMessage`: `kind` is `broadcast`, `restart` or `info`. The hub sends it
-  to every connected game server.
+  to every connected game server, or to one server only when it is about that
+  server alone, such as the countdown before its restart.
 - `muteList`: every muted player's Minecraft UUID, sent right after
   `handshakeAccepted`. It replaces the client's copy of the list.
 - `mute`: one player was muted or unmuted, sent to every server. `by` is a

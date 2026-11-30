@@ -1,3 +1,4 @@
 club.moddedminecraft.polychat3.server.modules.broadcasts.BroadcastsModule
 club.moddedminecraft.polychat3.server.modules.console.ConsoleModule
 club.moddedminecraft.polychat3.server.modules.discord.DiscordModule
+club.moddedminecraft.polychat3.server.modules.restarts.RestartsModule
