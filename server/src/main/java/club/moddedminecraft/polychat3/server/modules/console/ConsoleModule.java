@@ -14,10 +14,11 @@ import org.slf4j.LoggerFactory;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 import club.moddedminecraft.polychat3.server.module.Module;
 import club.moddedminecraft.polychat3.server.module.ModuleContext;
+import club.moddedminecraft.polychat3.server.module.ReloadResult;
 
 /**
- * Reads commands typed into the hub's console, one per line, and runs them on game servers:
- * {@code run <server> <name> [args...]}.
+ * Reads commands typed into the hub's console, one per line. {@code run <server> <name> [args...]} runs a command
+ * on a game server, and {@code reload} has every module read its config file again.
  */
 public class ConsoleModule implements Module {
     private ModuleContext context;
@@ -56,8 +57,12 @@ public class ConsoleModule implements Module {
             return;
         }
         String[] words = line.trim().split("\\s+");
+        if (words[0].equals("reload")) {
+            context.reload().whenComplete((results, error) -> printReload(results, error));
+            return;
+        }
         if (!words[0].equals("run") || words.length < 3) {
-            System.out.println("Usage: run <server> <name> [args...]");
+            System.out.println("Usage: run <server> <name> [args...], or: reload");
             return;
         }
         String server = words[1];
@@ -76,5 +81,30 @@ public class ConsoleModule implements Module {
                 System.out.println("Answer cut short");
             }
         });
+    }
+
+    /**
+     * Prints how a reload went: one line for each module the hub runs, in config's order. Runs on the hub thread.
+     *
+     * @param results one result for each module; null when there is an error.
+     * @param error why there are no results; null when there are.
+     */
+    private static void printReload(List<ReloadResult> results, Throwable error) {
+        if (error != null) {
+            System.out.println("reload failed: " + error.getMessage());
+            return;
+        }
+        for (ReloadResult result : results) {
+            if (!result.isOk()) {
+                String why = result.getReason() == null ? "no reason given" : result.getReason();
+                System.out.println(result.getModule() + ": not reloaded, the old settings stay in use: " + why);
+            } else if (result.getNeedRestart().isEmpty()) {
+                System.out.println(result.getModule() + ": reloaded");
+            } else {
+                System.out
+                        .println(result.getModule() + ": reloaded. Changed, but only used after a restart of the hub: "
+                                + String.join(", ", result.getNeedRestart()));
+            }
+        }
     }
 }

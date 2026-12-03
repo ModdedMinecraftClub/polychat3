@@ -14,6 +14,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -251,6 +252,26 @@ public final class Hub {
         CompletableFuture<List<S2CServerEntry>> result = new CompletableFuture<>();
         thread.execute(logged(() -> {
             result.complete(roster.others(null));
+        }));
+        return result;
+    }
+
+    /**
+     * Runs a module's task on the hub thread and gives back its answer, for work that touches what only the hub
+     * thread may touch, such as reloading the modules' configs. The task must return at once, like every hub task.
+     * Safe from any thread: it only posts to the hub thread.
+     *
+     * @return completed on the hub thread with what the task returned, or exceptionally with what it threw, so
+     *         whoever waits is always answered.
+     */
+    public <T> CompletableFuture<T> call(Supplier<T> task) {
+        CompletableFuture<T> result = new CompletableFuture<>();
+        thread.execute(logged(() -> {
+            try {
+                result.complete(task.get());
+            } catch (RuntimeException | Error e) {
+                result.completeExceptionally(e);
+            }
         }));
         return result;
     }

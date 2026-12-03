@@ -1,6 +1,5 @@
 package club.moddedminecraft.polychat3.server.modules.discord;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -69,9 +68,9 @@ final class DiscordListener extends ListenerAdapter {
      * first "thinking", since Discord wants a reaction within 3 seconds, then the real one once the hub has it.
      * /online lists every game server and who is on it; /tps and /restart run a fixed command on one game server,
      * and /exec runs the command the person typed, on one game server or, with "all" as the server, on every one
-     * that is running. /reload reads the bot's config file again and answers at once, only to the person who ran
-     * it. /mute and /unmute stop and allow a player's chat on every game server, and also answer only the person
-     * who ran them. /restart, /exec, /reload, /mute and /unmute are refused unless the person holds an admin role.
+     * that is running. /reload has every module the hub runs read its config file again, and answers only the
+     * person who ran it. /mute and /unmute stop and allow a player's chat on every game server, and also answer
+     * only the person who ran them. /restart, /exec, /reload, /mute and /unmute are refused unless the person holds an admin role.
      */
     @Override
     public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
@@ -111,17 +110,11 @@ final class DiscordListener extends ListenerAdapter {
                 event.reply("You may not use /reload.").setEphemeral(true).queue();
                 return;
             }
-            String reply;
-            try {
-                reply = DiscordFormats.reloaded(module.reload());
-                LOG.info("{} reloaded the Discord config", event.getUser().getName());
-            } catch (IOException | IllegalArgumentException e) {
-                reply = DiscordFormats.reloadFailed(e.getMessage());
-                LOG.warn("{} asked to reload the Discord config; it was refused: {}", event.getUser().getName(),
-                        e.getMessage());
-            }
-            // Sent in one place, so the answer is hidden from everyone else whichever way the reload went
-            event.reply(reply).setEphemeral(true).queue();
+            event.deferReply(true).queue();
+            context.reload().thenAccept(results -> {
+                LOG.info("{} reloaded the config files", event.getUser().getName());
+                answerHidden(event, DiscordFormats.reloadResults(results));
+            }).exceptionally(error -> failed(event, error));
         }
         if (event.getName().equals("mute")) {
             if (!isAdmin(event)) {

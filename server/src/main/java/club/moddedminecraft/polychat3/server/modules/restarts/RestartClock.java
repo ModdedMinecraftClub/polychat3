@@ -44,6 +44,20 @@ final class RestartClock {
     }
 
     /**
+     * Says whether a clock made from this period and these warnings would count exactly as this one does. A reload
+     * of the config keeps such a clock, and with it the time the server has already run, and only makes a new one
+     * for a server whose schedule changed.
+     *
+     * @param period seconds the server runs between two restarts.
+     * @param warnings seconds before a restart at which players are told, in any order.
+     */
+    boolean sameSchedule(long period, List<Integer> warnings) {
+        List<Integer> sorted = new ArrayList<>(warnings);
+        sorted.sort(Collections.reverseOrder());
+        return this.period == period && marks.equals(sorted);
+    }
+
+    /**
      * Takes in a state the server reported, or one the hub gave it.
      *
      * Started gives a server without a clock a new one, a whole period long. A server that is started again after

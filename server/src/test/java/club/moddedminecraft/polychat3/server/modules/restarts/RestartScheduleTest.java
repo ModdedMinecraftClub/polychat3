@@ -67,6 +67,21 @@ class RestartScheduleTest {
     }
 
     @Test
+    void lessThanAMinuteIsRefused() {
+        // 0.0001 hours rounds to 0 seconds, which would stop the server the moment it has started
+        assertTrue(refusal("{\"id\":\"a5\",\"every_hours\":0.0001}").contains("every_hours for a5"));
+        // 57.6 seconds
+        assertTrue(refusal("{\"id\":\"a5\",\"every_hours\":0.016}").contains("every_hours for a5"));
+    }
+
+    @Test
+    void theShortestTimeIsOneMinute() {
+        // 61.2 seconds
+        assertDoesNotThrow(schedule("{\"id\":\"a5\",\"every_hours\":0.017}")::validate);
+        assertEquals(60, Math.round(RestartSchedule.MIN_HOURS * 3600));
+    }
+
+    @Test
     void hoursThatAreNotANumberAreRefused() {
         // Every comparison with NaN is false, so a test written as "too small or too large" lets it through
         assertTrue(refusal("{\"id\":\"a5\",\"every_hours\":NaN}").contains("every_hours for a5"));

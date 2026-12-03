@@ -43,7 +43,7 @@ public class DiscordModule implements Module {
     private static final int INFO_REFRESH_SECONDS = 10;
 
     private ModuleContext context;
-    /** The config in use. /reload puts a new one here on one of JDA's threads while the hub thread reads it. */
+    /** The config in use. A reload puts a new one here on the hub thread while JDA's threads read it too. */
     private volatile DiscordConfig config;
     /**
      * The config the hub started with: the token the bot logged in with and the channels it looked up. Set once in
@@ -133,15 +133,16 @@ public class DiscordModule implements Module {
 
     /**
      * Reads config/discord.jsonc again and, when it is valid, uses it from now on; the info message follows at its
-     * next refresh. When the file can't be read or a setting is invalid, the config in use stays. Called on one of
-     * JDA's threads, for /reload.
+     * next refresh. When the file can't be read or a setting is invalid, the config in use stays. Called on the
+     * hub thread, while JDA's threads read the config.
      *
      * @return the names of the settings that differ from the ones the hub started with and are only read at a
      *         start, so they wait for a restart of the hub; empty when everything in the file is in use.
      * @throws IOException if the file can't be read or isn't valid JSON.
      * @throws IllegalArgumentException naming the first setting that is missing or invalid.
      */
-    List<String> reload() throws IOException {
+    @Override
+    public List<String> reload() throws IOException {
         DiscordConfig loaded = context.config(DiscordConfig.class);
         loaded.validate();
         config = loaded;

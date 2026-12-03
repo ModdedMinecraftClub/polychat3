@@ -8,7 +8,8 @@
     "bind_address" : "127.0.0.1",
     //The port the polychat server listens on
     "server_port" : 5005,
-    //The modules to switch on, in order, for example ["broadcasts", "console"]
+    //The modules to switch on, in order, for example ["broadcasts", "console"]. A reload reads each module's own
+    //file again but never this one, so switching a module on or off needs a restart of the polychat server
     "modules": [],
     //How many seconds a game server has to answer a command before the polychat server gives up
     "command_timeout_s" : 10

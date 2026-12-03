@@ -23,10 +23,13 @@ public final class ModuleContext {
     private final Hub hub;
     /** The module's id, which names its config file. */
     private final String id;
+    /** Every module the hub runs, this one included, in config's order. */
+    private final List<Module> modules;
 
-    ModuleContext(Hub hub, String id) {
+    ModuleContext(Hub hub, String id, List<Module> modules) {
         this.hub = hub;
         this.id = id;
+        this.modules = modules;
     }
 
     /** Sends a systemMessage to every connected game server. */
@@ -117,6 +120,18 @@ public final class ModuleContext {
      */
     public ScheduledFuture<?> every(long period, TimeUnit unit, Runnable runnable) {
         return hub.every(period, unit, runnable);
+    }
+
+    /**
+     * Asks every module the hub runs, this one included, to read its config file again, such as for Discord's
+     * /reload. A module whose file is refused keeps its old settings and the others still reload. The hub's own
+     * config, with the list of modules to switch on, is not read again.
+     *
+     * @return completed on the hub thread with one result for each module, in config's order.
+     * @see ModuleLoader#reload
+     */
+    public CompletableFuture<List<ReloadResult>> reload() {
+        return hub.call(() -> ModuleLoader.reload(modules));
     }
 
     /**

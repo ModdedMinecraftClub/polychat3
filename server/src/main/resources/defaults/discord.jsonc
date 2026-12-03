@@ -1,7 +1,7 @@
 {
-    //An admin's /reload in Discord reads this file again while the hub runs. A file with a mistake is refused and
-    //the settings in use stay. "bot_token", "chat_channel_id" and "info_channel_id" are only read when the hub
-    //starts, so a change to one of them needs a restart of the hub
+    //An admin's /reload in Discord, or reload typed into the hub's console, reads this file again while the hub
+    //runs. A file with a mistake is refused and the settings in use stay. "bot_token", "chat_channel_id" and
+    //"info_channel_id" are only read when the hub starts, so a change to one of them needs a restart of the hub
 
     //The bot's token from the Discord Developer Portal; must be set. Keep it secret
     "bot_token" : "",

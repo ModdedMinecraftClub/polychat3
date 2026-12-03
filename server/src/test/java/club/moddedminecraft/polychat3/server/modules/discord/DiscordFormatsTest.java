@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.ServerState;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
+import club.moddedminecraft.polychat3.server.module.ReloadResult;
 
 /** The exact lines the bot posts, and that text from the game can't turn into Discord formatting. */
 class DiscordFormatsTest {
@@ -232,42 +233,54 @@ class DiscordFormatsTest {
                 DiscordFormats.commandFailed("nope", "tps", "no answer within 10 s"));
     }
 
+    private static final String RELOAD_FIRST_LINE = "Config files read again. The info message, if there is one, "
+            + "follows at its next refresh.";
+
     @Test
-    void reloadedSaysSoAndNamesNoSettingWhenNoneNeedsARestart() {
-        assertEquals("Config reloaded. The info message, if there is one, follows at its next refresh.",
-                DiscordFormats.reloaded(Collections.emptyList()));
+    void reloadResultsNameEveryModuleInOrder() {
+        assertEquals(RELOAD_FIRST_LINE + "\n`discord`: reloaded\n`restarts`: reloaded",
+                DiscordFormats.reloadResults(Arrays.asList(ReloadResult.ok("discord", Collections.emptyList()),
+                        ReloadResult.ok("restarts", Collections.emptyList()))));
     }
 
     @Test
-    void reloadedNamesEverySettingThatNeedsARestart() {
+    void reloadResultsNameEverySettingThatNeedsARestart() {
         assertEquals(
-                "Config reloaded. The info message, if there is one, follows at its next refresh.\n"
-                        + "Changed, but only used after a restart of the hub: `bot_token`, `chat_channel_id`.",
-                DiscordFormats.reloaded(Arrays.asList("bot_token", "chat_channel_id")));
+                RELOAD_FIRST_LINE + "\n`discord`: reloaded. Changed, but only used after a restart of the hub: "
+                        + "`bot_token`, `chat_channel_id`",
+                DiscordFormats.reloadResults(Arrays.asList(
+                        ReloadResult.ok("discord", Arrays.asList("bot_token", "chat_channel_id")))));
+    }
+
+    /** A refused file is named with its reason as plain text, and the modules after it are still listed. */
+    @Test
+    void reloadResultsSayWhyAModuleKeptItsOldSettings() {
+        assertEquals(
+                RELOAD_FIRST_LINE
+                        + "\n`broadcasts`: not reloaded, the old settings stay in use: has \\*\\*bold\\*\\*"
+                        + "\n`restarts`: reloaded",
+                DiscordFormats.reloadResults(Arrays.asList(ReloadResult.failed("broadcasts", "has **bold**"),
+                        ReloadResult.ok("restarts", Collections.emptyList()))));
     }
 
     @Test
-    void reloadFailedGivesTheReasonAsPlainText() {
-        assertEquals("Config not reloaded, the old one stays in use: bot_token must be set",
-                DiscordFormats.reloadFailed("bot_token must be set"));
-        assertEquals("Config not reloaded, the old one stays in use: has \\*\\*bold\\*\\*",
-                DiscordFormats.reloadFailed("has **bold**"));
+    void reloadResultsWithoutAReasonSaySo() {
+        assertEquals(
+                RELOAD_FIRST_LINE + "\n`broadcasts`: not reloaded, the old settings stay in use: no reason given",
+                DiscordFormats.reloadResults(Arrays.asList(ReloadResult.failed("broadcasts", null))));
     }
 
+    /** Three refused files with long reasons are more than one message holds, so the reply is cut. */
     @Test
-    void reloadFailedWithoutAReasonSaysSo() {
-        assertEquals("Config not reloaded, the old one stays in use: no reason given",
-                DiscordFormats.reloadFailed(null));
-    }
-
-    @Test
-    void aLongReasonIsCutSoTheReplyFitsOneMessage() {
+    void reloadResultsFitOneMessage() {
         StringBuilder reason = new StringBuilder();
         for (int i = 0; i < 3000; i++) {
-            reason.append('_');
+            reason.append('x');
         }
-        String reply = DiscordFormats.reloadFailed(reason.toString());
-        assertTrue(reply.length() <= DiscordFormats.MESSAGE_LIMIT, "length " + reply.length());
+        String reply = DiscordFormats.reloadResults(Arrays.asList(ReloadResult.failed("a", reason.toString()),
+                ReloadResult.failed("b", reason.toString()), ReloadResult.failed("c", reason.toString())));
+        assertEquals(DiscordFormats.MESSAGE_LIMIT, reply.length());
+        assertTrue(reply.endsWith("…"), reply.substring(reply.length() - 20));
     }
 
     @Test

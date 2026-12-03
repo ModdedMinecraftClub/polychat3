@@ -1,4 +1,8 @@
 {
+    //An admin's /reload in Discord, or reload typed into the polychat server's console, reads this file again
+    //while the polychat server runs. A file with a mistake is refused and the settings in use stay. A new
+    //"interval_minutes" starts the wait again from the reload
+
     //Minutes between two broadcasts, and until the first; at least 1
     "interval_minutes" : 7,
     //Sent to every game server in turn, one per interval, then from the first again

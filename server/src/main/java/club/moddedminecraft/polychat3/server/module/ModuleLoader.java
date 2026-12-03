@@ -59,11 +59,30 @@ public final class ModuleLoader {
         for (Module module : modules) {
             LOG.info("Enabling module {}", module.id());
             try {
-                module.enable(new ModuleContext(hub, module.id()));
+                module.enable(new ModuleContext(hub, module.id(), modules));
             } catch (Exception e) {
                 throw new Exception("Module " + module.id() + " failed to start: " + e.getMessage(), e);
             }
         }
+    }
+
+    /**
+     * Asks each module, in order, to read its config again. One that throws is logged and its result says why, and
+     * the rest still reload. Call it on the hub thread, where a module's reload must run.
+     *
+     * @return one result for each module, in the modules' order.
+     */
+    public static List<ReloadResult> reload(List<Module> modules) {
+        List<ReloadResult> results = new ArrayList<>();
+        for (Module module : modules) {
+            try {
+                results.add(ReloadResult.ok(module.id(), module.reload()));
+            } catch (Exception e) {
+                LOG.warn("Module {} did not reload", module.id(), e);
+                results.add(ReloadResult.failed(module.id(), e.getMessage()));
+            }
+        }
+        return results;
     }
 
     /** Disables the modules in reverse order. One that throws is logged, and the rest still stop. */

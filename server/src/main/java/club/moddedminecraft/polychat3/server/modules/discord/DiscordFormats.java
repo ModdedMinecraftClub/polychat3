@@ -8,6 +8,7 @@ import java.util.Locale;
 import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.ServerState;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
+import club.moddedminecraft.polychat3.server.module.ReloadResult;
 
 import net.dv8tion.jda.api.utils.MarkdownSanitizer;
 
@@ -138,32 +139,38 @@ final class DiscordFormats {
     }
 
     /**
-     * The reply to /reload when the config that was read is in use.
-     *
-     * @param needRestart the names of the settings that changed in the file but are only used after the hub is
-     *        restarted; empty when there are none.
+     * The reply to /reload: a first line, then one line for each module the hub runs, in config's order. A module
+     * that uses its new config is "reloaded", with the settings that wait for a restart of the hub if it has any;
+     * one that refused its file says why. The whole reply is cut to what one Discord message holds.
      */
-    static String reloaded(List<String> needRestart) {
-        String text = "Config reloaded. The info message, if there is one, follows at its next refresh.";
-        if (needRestart.isEmpty()) {
-            return text;
+    static String reloadResults(List<ReloadResult> results) {
+        StringBuilder text = new StringBuilder(
+                "Config files read again. The info message, if there is one, follows at its next refresh.");
+        for (ReloadResult result : results) {
+            text.append("\n`").append(result.getModule()).append("`: ");
+            if (!result.isOk()) {
+                text.append("not reloaded, the old settings stay in use: ").append(why(result.getReason()));
+            } else if (result.getNeedRestart().isEmpty()) {
+                text.append("reloaded");
+            } else {
+                text.append("reloaded. Changed, but only used after a restart of the hub: `")
+                        .append(String.join("`, `", result.getNeedRestart())).append('`');
+            }
         }
-        return text + "\nChanged, but only used after a restart of the hub: `" + String.join("`, `", needRestart)
-                + "`.";
+        return fit(text.toString(), MESSAGE_LIMIT);
     }
 
     /**
-     * The reply to /reload when the config file was refused or couldn't be read. A long reason is cut at
-     * {@link #MAX_REASON}.
+     * Why a config file was refused, as plain text and cut at {@link #MAX_REASON}.
      *
-     * @param reason why, or null when the error gave none.
+     * @param reason the error's message, or null when it gave none.
      */
-    static String reloadFailed(String reason) {
+    private static String why(String reason) {
         String why = reason == null ? "no reason given" : reason;
         if (why.length() > MAX_REASON) {
             why = why.substring(0, MAX_REASON);
         }
-        return "Config not reloaded, the old one stays in use: " + plain(why);
+        return plain(why);
     }
 
     /**
