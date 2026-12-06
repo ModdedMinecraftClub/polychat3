@@ -5,9 +5,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -22,15 +25,20 @@ import org.slf4j.LoggerFactory;
 import club.moddedminecraft.polychat3.core.Protocol;
 import club.moddedminecraft.polychat3.core.payloads.Payload;
 import club.moddedminecraft.polychat3.core.payloads.PayloadCodec;
+import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.ProtocolError;
 import club.moddedminecraft.polychat3.core.payloads.ProtocolException;
 import club.moddedminecraft.polychat3.core.payloads.ServerState;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SBan;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SChatMessage;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SEvent;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SHandshake;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SMute;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerJoin;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerStatus;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SWarn;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CAcknowledgement;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CHandshakeAccepted;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CMute;
@@ -44,7 +52,7 @@ import club.moddedminecraft.polychat3.server.net.Connection;
 /**
  * The core of the polychat server. Every event from the endpoint runs on one thread here, so the hub's
  * state needs no locks. Accepts or refuses each connection's handshake, then acknowledges its events and relays
- * them to the other game servers, and keeps the network's mute list, as described in PROTOCOL.md.
+ * them to the other game servers, and keeps the network's mute list and ban list, as described in PROTOCOL.md.
  */
 public final class Hub {
     private static final Logger LOG = LoggerFactory.getLogger(Hub.class);
@@ -68,6 +76,12 @@ public final class Hub {
     private final Roster roster = new Roster();
     /** Who is muted across the network, saved to a file on every change. */
     private final Mutes mutes;
+    /** Who is banned across the network, saved to a file on every change. */
+    private final Bans bans;
+    /** The ban and pardon commands waiting for each game server, which gets them one at a time. */
+    private final BanQueue banQueue = new BanQueue();
+    /** Every warn given across the network, saved to a file on every change. */
+    private final Warns warns;
     /** The commands sent to game servers with {@code runCommand} that have no answer yet. */
     private final CommandBroker commands;
     /** The modules' handlers, which get every relayed frame. */
@@ -85,13 +99,20 @@ public final class Hub {
     /**
      * @param token the shared {@code server_token} every client must send in its handshake.
      * @param mutesFile where the mute list is kept; a missing file means nobody is muted.
+     * @param bansFile where the ban list is kept; a missing file means nobody was ever banned.
+     * @param warnsFile where the warns are kept; a missing file means nobody was ever warned.
      * @param commandTimeoutSeconds how long a game server has to answer a {@code runCommand}.
-     * @throws IOException if the mute list can't be read.
+     * @throws IOException if the mute list, the ban list or the warns can't be read.
      */
-    public Hub(String token, Path mutesFile, int commandTimeoutSeconds) throws IOException {
+    public Hub(String token, Path mutesFile, Path bansFile, Path warnsFile, int commandTimeoutSeconds)
+            throws IOException {
         this.token = token.getBytes(StandardCharsets.UTF_8);
         this.mutes = new Mutes(mutesFile);
         mutes.load();
+        this.bans = new Bans(bansFile);
+        bans.load();
+        this.warns = new Warns(warnsFile);
+        warns.load();
         commands = new CommandBroker(TimeUnit.SECONDS.toNanos(commandTimeoutSeconds));
         thread.scheduleAtFixedRate(logged(this::checkQuiet), QUIET_CHECK_SECONDS, QUIET_CHECK_SECONDS,
                 TimeUnit.SECONDS);
@@ -117,7 +138,15 @@ public final class Hub {
                     handshake(connection, frame);
                     break;
                 case ACTIVE:
+                    String id = connection.getHandshake().getServer();
+                    // Asked before receive, where any frame brings an unresponsive server back to the state it had.
+                    // Unresponsive doesn't count as started: such a server missed every ban made meanwhile
+                    boolean wasStarted = roster.started().contains(id);
                     receive(connection, frame);
+                    // A server that wasn't started before this frame and is now gets the whole ban list
+                    if (!wasStarted && roster.started().contains(id)) {
+                        replayBans(id);
+                    }
                     break;
                 case CLOSING:
                     // Refused or timed out; the socket is closing
@@ -328,6 +357,70 @@ public final class Hub {
         return result;
     }
 
+    /**
+     * Bans a player on every game server, for a module, such as Discord's /ban, as in PROTOCOL.md "Bans". Safe from
+     * any thread: it only posts to the hub thread.
+     *
+     * @param name the player's Minecraft name.
+     * @param reason why, in one line.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with whether the ban list changed and the game servers that were told, or
+     *         exceptionally with IllegalArgumentException if name is not a player name or reason is not a reason.
+     */
+    public CompletableFuture<BanResult> ban(String name, String reason, String by) {
+        return call(() -> setBanned(name, true, reason, by, "a module"));
+    }
+
+    /**
+     * Unbans a player on every game server, for a module, such as Discord's /unban, as in PROTOCOL.md "Bans". Safe
+     * from any thread: it only posts to the hub thread.
+     *
+     * @param name the player's Minecraft name.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with whether the ban list changed and the game servers that were told, or
+     *         exceptionally with IllegalArgumentException if name is not a player name.
+     */
+    public CompletableFuture<BanResult> pardon(String name, String by) {
+        return call(() -> setBanned(name, false, "", by, "a module"));
+    }
+
+    /**
+     * The ban list, for a module, such as Discord's /bans. Safe from any thread: it only posts to the hub thread.
+     *
+     * @return completed on the hub thread with every entry, banned and pardoned, sorted by name. A copy.
+     */
+    public CompletableFuture<List<Ban>> bans() {
+        return call(() -> bans.list());
+    }
+
+    /**
+     * Warns a player, for a module, such as Discord's /warn, as in PROTOCOL.md "Warns". The player is shown the warn
+     * at once when they are on a running game server, and at their next join otherwise. Safe from any thread: it
+     * only posts to the hub thread.
+     *
+     * @param name the player's Minecraft name.
+     * @param reason why, in one line.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with the id of the game server that was asked to show the warn, or with
+     *         null when the player is on none; or exceptionally with IllegalArgumentException if name is not a
+     *         player name or reason is not a reason.
+     */
+    public CompletableFuture<String> warn(String name, String reason, String by) {
+        return call(() -> addWarn(name, reason, by, "a module"));
+    }
+
+    /**
+     * The warns one player was given, for a module, such as Discord's /warnings. Safe from any thread: it only posts
+     * to the hub thread.
+     *
+     * @param name the player's Minecraft name; upper and lower case don't matter.
+     * @return completed on the hub thread with every warn that player was given, told or not, the oldest first. A
+     *         copy.
+     */
+    public CompletableFuture<List<Warn>> warnings(String name) {
+        return call(() -> warns.of(name));
+    }
+
     /** Sends a protocolError saying why, then closes with closeCode. */
     private void refuse(Connection connection, int closeCode, String code, String message) {
         if (connection.getState() == Connection.State.CLOSING || !connection.isOpen()) {
@@ -420,6 +513,23 @@ public final class Hub {
             if (event instanceof C2SMute) {
                 mute(id, (C2SMute) event);
             }
+            if (event instanceof C2SBan) {
+                ban(id, (C2SBan) event);
+            }
+            if (event instanceof C2SWarn) {
+                warn(id, (C2SWarn) event);
+            }
+            if (event instanceof C2SPlayerJoin) {
+                C2SPlayerJoin join = (C2SPlayerJoin) event;
+                tellUntold(id, join.getPlayer());
+            }
+            // The players who were on a server already when it connected come as one list, not as joins
+            if (event instanceof C2SPlayerList) {
+                C2SPlayerList list = (C2SPlayerList) event;
+                for (PlayerInfo player : list.getPlayers()) {
+                    tellUntold(id, player.getName());
+                }
+            }
             if (event instanceof C2SCommandResult) {
                 commands.result(id, (C2SCommandResult) event);
             }
@@ -450,6 +560,47 @@ public final class Hub {
     }
 
     /**
+     * A staff member banned or unbanned a player in game, as in PROTOCOL.md "Bans". A frame whose target, reason or
+     * by the hub can't use is logged and ignored; it is still acknowledged, as every event is. The log never repeats
+     * what the frame held, which can be any length.
+     */
+    private void ban(String id, C2SBan event) {
+        try {
+            setBanned(event.getTarget(), event.isBanned(), event.getReason(), staff(event.getBy()), id);
+        } catch (IllegalArgumentException e) {
+            LOG.warn("Ignoring a ban from {}: its target, reason or by is not valid", id);
+        }
+    }
+
+    /**
+     * A staff member warned a player in game, as in PROTOCOL.md "Warns". A frame whose target, reason or by the hub
+     * can't use is logged and ignored; it is still acknowledged, as every event is. The log never repeats what the
+     * frame held, which can be any length.
+     */
+    private void warn(String id, C2SWarn event) {
+        try {
+            addWarn(event.getTarget(), event.getReason(), staff(event.getBy()), id);
+        } catch (IllegalArgumentException e) {
+            LOG.warn("Ignoring a warn from {}: its target, reason or by is not valid", id);
+        }
+    }
+
+    /**
+     * Checks who a ban or a warn from a game server says did it. A frame's by is the console or a staff member's
+     * UUID, as in PROTOCOL.md "Client → server"; it goes into a file and the log, so nothing else gets in.
+     *
+     * @param by what the frame's by field holds.
+     * @return by as the hub keeps it: {@code console}, or the UUID in lower case.
+     * @throws IllegalArgumentException if by is neither.
+     */
+    private static String staff(String by) {
+        if ("console".equals(by)) {
+            return by;
+        }
+        return Mutes.normalise(by);
+    }
+
+    /**
      * Mutes or unmutes a player, as in PROTOCOL.md "Mutes". A change goes to every game server, including the one
      * it came from; no change sends nothing.
      *
@@ -465,6 +616,169 @@ public final class Hub {
             broadcast(new S2CMute(uuid, muted, by), null);
         }
         return changed;
+    }
+
+    /**
+     * Bans or unbans a player, as in PROTOCOL.md "Bans". A change is saved and then enforced on every game server
+     * that is running, including the one it came from; no change does nothing more.
+     *
+     * @param name the player's Minecraft name.
+     * @param banned true to ban, false to unban.
+     * @param reason why, in one line; an unban may leave it empty.
+     * @param by who did it: a Minecraft UUID, {@code console} or a Discord user id.
+     * @param where who asked, for the log: a game server's id, or "a module".
+     * @return whether the ban list changed, and the game servers that were told.
+     * @throws IllegalArgumentException if name is not a player name or reason is not a reason.
+     */
+    private BanResult setBanned(String name, boolean banned, String reason, String by, String where) {
+        Bans.check(name, banned, reason);
+        boolean changed;
+        if (banned) {
+            changed = bans.ban(name, roster.uuidOf(name), reason, by, System.currentTimeMillis() / 1000);
+        } else {
+            changed = bans.pardon(name);
+        }
+        if (!changed) {
+            return new BanResult(false, Collections.emptyMap());
+        }
+        LOG.info("{} {} {} on {}: {}", by, banned ? "banned" : "unbanned", name, where, reason);
+        // The saved entry, which for an unban is the pardoned one
+        return new BanResult(true, enforce(bans.entry(name)));
+    }
+
+    /**
+     * Sends a game server the command that enforces one entry of the ban list: {@code ban} with the name and the
+     * reason, or {@code pardon} with the name for a pardoned entry, as in PROTOCOL.md "Bans". When the server has
+     * answered, or there is no answer, passes that on to whoever waits for it and sends the server its next
+     * command from the queue, if one waits.
+     *
+     * @param server the game server's id.
+     * @param command the first command in that server's queue.
+     */
+    private void sendBan(String server, BanQueue.Waiting command) {
+        Ban ban = command.ban;
+        CompletableFuture<C2SCommandResult> sent;
+        if (ban.isPardoned()) {
+            sent = runCommand(server, "pardon", "pardon $args", Collections.singletonList(ban.getName()));
+        } else {
+            sent = runCommand(server, "ban", "ban $args",
+                    Arrays.asList(ban.getName(), ban.getReason()));
+        }
+        sent.whenComplete((answer, error) -> {
+            BanQueue.Waiting next = banQueue.done(server);
+            if (next != null) {
+                sendBan(server, next);
+            }
+            if (error != null) {
+                command.result.completeExceptionally(error);
+            } else {
+                command.result.complete(answer);
+            }
+        });
+    }
+
+    /**
+     * Puts the command that enforces one entry of the ban list in a game server's queue, and sends it at once when
+     * nothing else is on its way to that server.
+     *
+     * @param server the game server's id.
+     * @param ban the entry: a ban, or a pardoned one.
+     * @return completed with the server's answer to that command, or exceptionally when there is none.
+     */
+    private CompletableFuture<C2SCommandResult> queueBan(String server, Ban ban) {
+        CompletableFuture<C2SCommandResult> answer = new CompletableFuture<>();
+        BanQueue.Waiting command = new BanQueue.Waiting(ban, answer);
+        if (banQueue.add(server, command)) {
+            sendBan(server, command);
+        }
+        return answer;
+    }
+
+    /**
+     * Queues the command that enforces one entry of the ban list on every game server that is running now, as in
+     * PROTOCOL.md "Bans". A server in any other state gets the whole list when it next reports {@code started}.
+     *
+     * @param ban the entry: a ban, or a pardoned one.
+     * @return for each server the command was queued on, by server id and sorted: the future that gets that
+     *         server's answer. Empty when no server is running.
+     */
+    private Map<String, CompletableFuture<C2SCommandResult>> enforce(Ban ban) {
+        Map<String, CompletableFuture<C2SCommandResult>> answers = new TreeMap<>();
+        for (String server : roster.started()) {
+            answers.put(server, queueBan(server, ban));
+        }
+        return answers;
+    }
+
+    /**
+     * Runs the whole ban list on one game server, as in PROTOCOL.md "Bans": {@code ban} for every banned player and
+     * {@code pardon} for every unbanned one, through that server's queue, so one command at a time. For a server
+     * that has just reported {@code started}, which may have missed any number of changes. Nobody waits for the
+     * answers: a game refuses to ban a player it has banned already, so most of them say "not ok".
+     *
+     * @param server the game server's id.
+     */
+    private void replayBans(String server) {
+        List<Ban> list = bans.list();
+        LOG.info("Running the ban list on {}: {} entries", server, list.size());
+        for (Ban ban : list) {
+            queueBan(server, ban);
+        }
+    }
+
+    /**
+     * Warns a player, as in PROTOCOL.md "Warns": records the warn and, when the player is on a running game server
+     * now, has that server show it to them at once. Otherwise it waits for their next join.
+     *
+     * @param name the player's Minecraft name.
+     * @param reason why, in one line.
+     * @param by who did it: a Minecraft UUID, {@code console} or a Discord user id.
+     * @param where who asked, for the log: a game server's id, or "a module".
+     * @return the id of the game server that was asked to show the warn, or null when the player is on none.
+     * @throws IllegalArgumentException if name is not a player name or reason is not a reason.
+     */
+    private String addWarn(String name, String reason, String by, String where) {
+        Warn warn = warns.add(name, roster.uuidOf(name), reason, by, System.currentTimeMillis() / 1000);
+        LOG.info("{} warned {} on {}: {}", by, name, where, reason);
+        String server = roster.serverOf(name);
+        if (server != null) {
+            tell(server, warn);
+        }
+        return server;
+    }
+
+    /**
+     * Shows a player one warn on the game server they are on, as in PROTOCOL.md "Warns": a {@code runCommand} named
+     * {@code warn}, which a game runs as {@code tell} with the player's name and the line to show. When the server
+     * answers that it did, the warn is marked as told. Any other answer, or none, leaves it waiting for the
+     * player's next join: a game answers "not ok" when the player has just left.
+     *
+     * @param server the game server's id.
+     * @param warn the warn, as {@link Warns#add} or {@link Warns#untold} gave it. Its own name goes to the game,
+     *        never one from a frame: only that one was checked to be a player name.
+     */
+    private void tell(String server, Warn warn) {
+        CompletableFuture<C2SCommandResult> sent = runCommand(server, "warn", "tell $args",
+                Arrays.asList(warn.getName(), "You have been warned: " + warn.getReason()));
+        sent.whenComplete((answer, error) -> {
+            if (error == null && answer.isOk()) {
+                warns.told(warn);
+            }
+        });
+    }
+
+    /**
+     * Shows a player every warn they have not been shown yet, on the game server they have just joined, as in
+     * PROTOCOL.md "Warns". Each one is marked as told when that server answers that it showed it.
+     *
+     * @param server the game server's id.
+     * @param player the player's name as the game server's frame gave it. Only used to find their warns: what goes
+     *        to the game is each warn's own name.
+     */
+    private void tellUntold(String server, String player) {
+        for (Warn warn : warns.untold(player)) {
+            tell(server, warn);
+        }
     }
 
     /**
@@ -592,5 +906,9 @@ public final class Hub {
         // Replaces the client's copy, so it can stop a muted player's chat on its own server
         connection.send(new S2CMuteList(mutes.list()));
         LOG.info("{} ({}) connected from {}", id, handshake.getName(), connection.remoteAddress());
+        // A server that connects already started may have missed any number of bans, also after a reconnect
+        if (handshake.getState() == ServerState.STARTED) {
+            replayBans(id);
+        }
     }
 }

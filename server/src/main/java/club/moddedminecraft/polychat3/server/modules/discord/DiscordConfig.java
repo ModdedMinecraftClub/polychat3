@@ -21,10 +21,12 @@ public class DiscordConfig {
     private String bot_token;
     private String chat_channel_id;
     private List<String> admin_role_ids;
+    private List<String> moderator_role_ids;
     private String info_channel_id;
     private List<String> info_text;
     private List<InfoServer> info_servers;
     private List<InfoLink> info_links;
+    private GameModerationConfig game_moderation;
 
     /** The bot's token from the Discord Developer Portal. A secret: never log it or put it in a message. */
     public String getBotToken() {
@@ -45,6 +47,18 @@ public class DiscordConfig {
             return Collections.emptyList();
         }
         return admin_role_ids;
+    }
+
+    /**
+     * The ids of the Discord roles whose members may moderate players: ban, unban, warn, mute and unmute. An admin
+     * may do all of that too, without being listed here. Empty if the key is missing, as in a config file from
+     * before it.
+     */
+    public List<String> getModeratorRoleIds() {
+        if (moderator_role_ids == null) {
+            return Collections.emptyList();
+        }
+        return moderator_role_ids;
     }
 
     /**
@@ -94,6 +108,17 @@ public class DiscordConfig {
     }
 
     /**
+     * @return true if the bot offers /ban, /unban, /warn, /bans and /warnings. False when the "game_moderation"
+     *         object is missing, as in a config file from before it, or its "enabled" is missing or false.
+     */
+    public boolean isGameModeration() {
+        if (game_moderation != null) {
+            return game_moderation.isEnabled();
+        }
+        return false;
+    }
+
+    /**
      * The settings that differ between this config and another and that the bot only reads when the hub starts, so
      * a /reload can't apply them. Both configs must have passed {@link #validate()}.
      *
@@ -112,6 +137,10 @@ public class DiscordConfig {
         // A missing key and an empty one both mean "no info channel", so they count as the same
         if (!infoChannel().equals(loaded.infoChannel())) {
             keys.add("info_channel_id");
+        }
+        // Through the method, not the field: a config without the object is one where it is off
+        if (isGameModeration() != loaded.isGameModeration()) {
+            keys.add("game_moderation.enabled");
         }
         return keys;
     }
@@ -135,6 +164,11 @@ public class DiscordConfig {
         for (String role : getAdminRoleIds()) {
             if (role == null || !role.matches("\\d+")) {
                 throw new IllegalArgumentException("admin_role_ids must hold role ids, digits only, has " + role);
+            }
+        }
+        for (String role : getModeratorRoleIds()) {
+            if (role == null || !role.matches("\\d+")) {
+                throw new IllegalArgumentException("moderator_role_ids must hold role ids, digits only, has " + role);
             }
         }
         if (hasInfoChannel() && !info_channel_id.matches("\\d+")) {

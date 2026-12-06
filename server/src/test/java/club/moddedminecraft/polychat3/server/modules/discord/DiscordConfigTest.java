@@ -257,4 +257,59 @@ class DiscordConfigTest {
                 + "\"info_links\":[{\"label\":\"Site\",\"url\":\"https://example.com\"}]}");
         assertEquals(Collections.emptyList(), config(REQUIRED + "}").needRestart(loaded));
     }
+
+    @Test
+    void aConfigFromBeforeModeratorRolesHasNone() {
+        DiscordConfig config = config(REQUIRED + "}");
+        assertDoesNotThrow(config::validate);
+        assertEquals(Collections.emptyList(), config.getModeratorRoleIds());
+    }
+
+    @Test
+    void moderatorRoleIdsOfDigitsPass() {
+        DiscordConfig config = config(REQUIRED + ",\"moderator_role_ids\":[\"444444444444444444\",\"5\"]}");
+        assertDoesNotThrow(config::validate);
+        assertEquals(Arrays.asList("444444444444444444", "5"), config.getModeratorRoleIds());
+    }
+
+    @Test
+    void aModeratorRoleIdThatIsNotDigitsIsRefused() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"moderator_role_ids\":[\"444444444444444444\",\"@mods\"]}")::validate);
+        assertEquals("moderator_role_ids must hold role ids, digits only, has @mods", refused.getMessage());
+        refused = assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"moderator_role_ids\":[null]}")::validate);
+        assertEquals("moderator_role_ids must hold role ids, digits only, has null", refused.getMessage());
+    }
+
+    @Test
+    void gameModerationIsOffUnlessTheFileSwitchesItOn() {
+        assertFalse(config(REQUIRED + "}").isGameModeration());
+        assertFalse(config(REQUIRED + ",\"game_moderation\":{}}").isGameModeration());
+        assertFalse(config(REQUIRED + ",\"game_moderation\":{\"enabled\":false}}").isGameModeration());
+        DiscordConfig on = config(REQUIRED + ",\"game_moderation\":{\"enabled\":true}}");
+        assertDoesNotThrow(on::validate);
+        assertTrue(on.isGameModeration());
+    }
+
+    @Test
+    void switchingGameModerationNeedsARestart() {
+        DiscordConfig on = config(REQUIRED + ",\"game_moderation\":{\"enabled\":true}}");
+        DiscordConfig off = config(REQUIRED + ",\"game_moderation\":{\"enabled\":false}}");
+        DiscordConfig missing = config(REQUIRED + "}");
+        List<String> key = Collections.singletonList("game_moderation.enabled");
+        assertEquals(key, off.needRestart(on));
+        assertEquals(key, on.needRestart(off));
+        // A file from before the feature has no object at all, which is the same as off
+        assertEquals(key, missing.needRestart(on));
+        assertEquals(key, on.needRestart(missing));
+        assertEquals(Collections.emptyList(), missing.needRestart(off));
+        assertEquals(Collections.emptyList(), on.needRestart(on));
+    }
+
+    @Test
+    void moderatorRolesFollowAReload() {
+        DiscordConfig loaded = config(REQUIRED + ",\"moderator_role_ids\":[\"444444444444444444\"]}");
+        assertEquals(Collections.emptyList(), config(REQUIRED + "}").needRestart(loaded));
+    }
 }

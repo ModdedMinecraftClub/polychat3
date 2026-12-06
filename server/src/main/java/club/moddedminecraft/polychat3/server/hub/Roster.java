@@ -154,6 +154,57 @@ final class Roster {
         return others;
     }
 
+    /** @return the id of every server whose state is {@code started}, sorted. */
+    List<String> started() {
+        List<String> started = new ArrayList<>();
+        for (Entry entry : servers.values()) {
+            if (entry.state == ServerState.STARTED) {
+                started.add(entry.id);
+            }
+        }
+        return started;
+    }
+
+    /**
+     * @param name a player's Minecraft name; upper and lower case don't matter.
+     * @return the UUID of the player with that name who is on a game server now, or null when nobody is, or when
+     *         players with different UUIDs share the name, so it can't be told which one is meant.
+     */
+    String uuidOf(String name) {
+        String found = null;
+        for (Entry entry : servers.values()) {
+            for (PlayerInfo player : entry.players) {
+                if (!player.getName().equalsIgnoreCase(name)) {
+                    continue;
+                }
+                if (found != null && !found.equals(player.getUuid())) {
+                    return null;
+                }
+                found = player.getUuid();
+            }
+        }
+        return found;
+    }
+
+    /**
+     * @param name a player's Minecraft name; upper and lower case don't matter.
+     * @return the id of the {@code started} game server a player with that name is on now, the first by id when
+     *         they are seen on several, or null when they are on none.
+     */
+    String serverOf(String name) {
+        for (Entry entry : servers.values()) {
+            if (entry.state != ServerState.STARTED) {
+                continue;
+            }
+            for (PlayerInfo player : entry.players) {
+                if (player.getName().equalsIgnoreCase(name)) {
+                    return entry.id;
+                }
+            }
+        }
+        return null;
+    }
+
     /** @throws IllegalStateException if {@link #connected} never saw this id, which is a hub bug. */
     private Entry find(String id) {
         Entry entry = servers.get(id);

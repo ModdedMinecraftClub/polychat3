@@ -13,7 +13,10 @@ import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CRelayed;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CSystemMessage;
+import club.moddedminecraft.polychat3.server.hub.Ban;
+import club.moddedminecraft.polychat3.server.hub.BanResult;
 import club.moddedminecraft.polychat3.server.hub.Hub;
+import club.moddedminecraft.polychat3.server.hub.Warn;
 
 /**
  * What one module may do with the hub. Safe to call from any thread: each call only posts to the hub thread, and
@@ -111,6 +114,71 @@ public final class ModuleContext {
      */
     public CompletableFuture<Boolean> mute(String target, boolean muted, String by) {
         return hub.mute(target, muted, by);
+    }
+
+    /**
+     * Bans a player on every game server, as a staff member does in game with /polychat ban.
+     *
+     * @param name the player's Minecraft name.
+     * @param reason why, in one line.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with whether the ban list changed and each running game server's answer,
+     *         or exceptionally with IllegalArgumentException if name is not a player name or reason is not a reason.
+     * @see Hub#ban
+     */
+    public CompletableFuture<BanResult> ban(String name, String reason, String by) {
+        return hub.ban(name, reason, by);
+    }
+
+    /**
+     * Unbans a player on every game server, as a staff member does in game with /polychat unban.
+     *
+     * @param name the player's Minecraft name.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with whether the ban list changed and each running game server's answer,
+     *         or exceptionally with IllegalArgumentException if name is not a player name.
+     * @see Hub#pardon
+     */
+    public CompletableFuture<BanResult> pardon(String name, String by) {
+        return hub.pardon(name, by);
+    }
+
+    /**
+     * The ban list, such as for Discord's /bans.
+     *
+     * @return completed on the hub thread with every entry, banned and pardoned, sorted by name. A copy.
+     * @see Hub#bans
+     */
+    public CompletableFuture<List<Ban>> bans() {
+        return hub.bans();
+    }
+
+    /**
+     * Warns a player, as a staff member does in game with /polychat warn. The player is shown the warn at once when
+     * they are on a running game server, and at their next join otherwise.
+     *
+     * @param name the player's Minecraft name.
+     * @param reason why, in one line.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with the id of the game server that was asked to show the warn, or with
+     *         null when the player is on none; or exceptionally with IllegalArgumentException if name is not a
+     *         player name or reason is not a reason.
+     * @see Hub#warn
+     */
+    public CompletableFuture<String> warn(String name, String reason, String by) {
+        return hub.warn(name, reason, by);
+    }
+
+    /**
+     * The warns one player was given, such as for Discord's /warnings.
+     *
+     * @param name the player's Minecraft name; upper and lower case don't matter.
+     * @return completed on the hub thread with every warn that player was given, told or not, the oldest first. A
+     *         copy.
+     * @see Hub#warnings
+     */
+    public CompletableFuture<List<Warn>> warnings(String name) {
+        return hub.warnings(name);
     }
 
     /**

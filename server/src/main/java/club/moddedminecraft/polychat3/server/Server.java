@@ -28,10 +28,11 @@ public class Server {
         Hub hub;
         try {
             hub = new Hub(config.getToken(), Paths.get("config/polychat-mutes.json"),
+                    Paths.get("config/polychat-bans.json"), Paths.get("config/polychat-warns.json"),
                     config.getCommandTimeoutSeconds());
         } catch (IOException e) {
-            // A broken mute list would be wiped by the next save, so don't start without it
-            System.err.println("Can't load mutes: " + e.getMessage());
+            // A broken mute or ban list would be wiped by the next save, so don't start without it
+            System.err.println("Can't load the mute list or the ban list: " + e.getMessage());
             System.exit(1);
             return;
         }

@@ -4,11 +4,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import club.moddedminecraft.polychat3.core.Protocol;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.server.module.ModuleContext;
 
@@ -70,7 +73,11 @@ final class DiscordListener extends ListenerAdapter {
      * and /exec runs the command the person typed, on one game server or, with "all" as the server, on every one
      * that is running. /reload has every module the hub runs read its config file again, and answers only the
      * person who ran it. /mute and /unmute stop and allow a player's chat on every game server, and also answer
-     * only the person who ran them. /restart, /exec, /reload, /mute and /unmute are refused unless the person holds an admin role.
+     * only the person who ran them. /ban and /unban ban and unban a player on every game server, and /bans lists
+     * the players who are banned; /warn warns a player, who is told in game, and /warnings lists the warns one
+     * player was given; all five answer in the channel. /restart, /exec and /reload are refused unless the person
+     * holds an admin role; /mute, /unmute, /ban, /unban, /bans, /warn and /warnings are refused unless they hold an
+     * admin role or a moderator role.
      */
     @Override
     public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
@@ -117,18 +124,53 @@ final class DiscordListener extends ListenerAdapter {
             }).exceptionally(error -> failed(event, error));
         }
         if (event.getName().equals("mute")) {
-            if (!isAdmin(event)) {
+            if (!isModerator(event)) {
                 event.reply("You may not use /mute.").setEphemeral(true).queue();
                 return;
             }
             mute(event, true);
         }
         if (event.getName().equals("unmute")) {
-            if (!isAdmin(event)) {
+            if (!isModerator(event)) {
                 event.reply("You may not use /unmute.").setEphemeral(true).queue();
                 return;
             }
             mute(event, false);
+        }
+        if (event.getName().equals("ban")) {
+            if (!isModerator(event)) {
+                event.reply("You may not use /ban.").setEphemeral(true).queue();
+                return;
+            }
+            ban(event);
+        }
+        if (event.getName().equals("unban")) {
+            if (!isModerator(event)) {
+                event.reply("You may not use /unban.").setEphemeral(true).queue();
+                return;
+            }
+            unban(event);
+        }
+        if (event.getName().equals("bans")) {
+            if (!isModerator(event)) {
+                event.reply("You may not use /bans.").setEphemeral(true).queue();
+                return;
+            }
+            bans(event);
+        }
+        if (event.getName().equals("warn")) {
+            if (!isModerator(event)) {
+                event.reply("You may not use /warn.").setEphemeral(true).queue();
+                return;
+            }
+            warn(event);
+        }
+        if (event.getName().equals("warnings")) {
+            if (!isModerator(event)) {
+                event.reply("You may not use /warnings.").setEphemeral(true).queue();
+                return;
+            }
+            warnings(event);
         }
     }
 
@@ -137,14 +179,30 @@ final class DiscordListener extends ListenerAdapter {
      *         they are in this Discord server.
      */
     private boolean isAdmin(SlashCommandInteractionEvent event) {
-        if (event.getMember() == null) {
-            return false;
-        }
+        return Admins.isAdmin(module.adminRoleIds(), roleIds(event));
+    }
+
+    /**
+     * @return true if the person who ran the command may moderate players: they hold one of the moderator roles or
+     *         one of the admin roles. False when it can't be told who they are in this Discord server.
+     */
+    private boolean isModerator(SlashCommandInteractionEvent event) {
+        return Admins.isModerator(module.adminRoleIds(), module.moderatorRoleIds(), roleIds(event));
+    }
+
+    /**
+     * @return the ids of the roles the person who ran the command holds. Empty when it can't be told who they are
+     *         in this Discord server, so they pass no check.
+     */
+    private static List<String> roleIds(SlashCommandInteractionEvent event) {
         List<String> roles = new ArrayList<>();
+        if (event.getMember() == null) {
+            return roles;
+        }
         for (Role role : event.getMember().getRoles()) {
             roles.add(role.getId());
         }
-        return Admins.isAdmin(module.adminRoleIds(), roles);
+        return roles;
     }
 
     /**
@@ -174,6 +232,102 @@ final class DiscordListener extends ListenerAdapter {
                         : DiscordFormats.muteDone(name, target, muted, changed);
                 answerHidden(event, reply);
             });
+        }).exceptionally(error -> failed(event, error));
+    }
+
+    /**
+     * Bans the player a /ban names on every game server, for the reason given, and answers in the channel: first
+     * what the hub did, then each running game server's own answer to the ban command as it comes in. A name or a
+     * reason that can't be one is refused first, in a reply only the person who ran the command sees.
+     */
+    private void ban(SlashCommandInteractionEvent event) {
+        String name = event.getOption("player").getAsString().trim();
+        String reason = Sanitiser.clean(event.getOption("reason").getAsString(), 0);
+        // Before deferReply: a command can be answered only once, and "thinking" is already an answer
+        if (!Protocol.PLAYER_NAME.matcher(name).matches()) {
+            event.reply(ModerationFormats.notAName()).setEphemeral(true).queue();
+            return;
+        }
+        if (!Protocol.REASON.matcher(reason).matches()) {
+            event.reply(ModerationFormats.notAReason()).setEphemeral(true).queue();
+            return;
+        }
+        event.deferReply().queue();
+        context.ban(name, reason, event.getUser().getId()).thenAccept(result -> {
+            String text = ModerationFormats.banDone(name, reason, result.isChanged(), result.getAnswers().size());
+            event.getHook().sendMessage(text).setAllowedMentions(Collections.emptySet()).queue();
+            for (Map.Entry<String, CompletableFuture<C2SCommandResult>> entry : result.getAnswers().entrySet()) {
+                post(event, entry.getKey(), "ban", entry.getValue());
+            }
+        }).exceptionally(error -> failed(event, error));
+    }
+
+    /**
+     * Unbans the player a /unban names on every game server, and answers in the channel as {@link #ban} does.
+     */
+    private void unban(SlashCommandInteractionEvent event) {
+        String name = event.getOption("player").getAsString().trim();
+        // Before deferReply: a command can be answered only once, and "thinking" is already an answer
+        if (!Protocol.PLAYER_NAME.matcher(name).matches()) {
+            event.reply(ModerationFormats.notAName()).setEphemeral(true).queue();
+            return;
+        }
+        event.deferReply().queue();
+        context.pardon(name, event.getUser().getId()).thenAccept(result -> {
+            String text = ModerationFormats.unbanDone(name, result.isChanged(), result.getAnswers().size());
+            event.getHook().sendMessage(text).setAllowedMentions(Collections.emptySet()).queue();
+            for (Map.Entry<String, CompletableFuture<C2SCommandResult>> entry : result.getAnswers().entrySet()) {
+                post(event, entry.getKey(), "pardon", entry.getValue());
+            }
+        }).exceptionally(error -> failed(event, error));
+    }
+
+    /** Answers a /bans with the players who are banned now, in the channel. */
+    private void bans(SlashCommandInteractionEvent event) {
+        event.deferReply().queue();
+        context.bans().thenAccept(bans -> {
+            for (String message : ModerationFormats.banList(bans)) {
+                event.getHook().sendMessage(message).setAllowedMentions(Collections.emptySet()).queue();
+            }
+        }).exceptionally(error -> failed(event, error));
+    }
+
+    /**
+     * Warns the player a /warn names, for the reason given, and answers in the channel with whether they are being
+     * told now or at their next join. A name or a reason that can't be one is refused first, as {@link #ban} does.
+     */
+    private void warn(SlashCommandInteractionEvent event) {
+        String name = event.getOption("player").getAsString().trim();
+        String reason = Sanitiser.clean(event.getOption("reason").getAsString(), 0);
+        // Before deferReply: a command can be answered only once, and "thinking" is already an answer
+        if (!Protocol.PLAYER_NAME.matcher(name).matches()) {
+            event.reply(ModerationFormats.notAName()).setEphemeral(true).queue();
+            return;
+        }
+        if (!Protocol.REASON.matcher(reason).matches()) {
+            event.reply(ModerationFormats.notAReason()).setEphemeral(true).queue();
+            return;
+        }
+        event.deferReply().queue();
+        context.warn(name, reason, event.getUser().getId()).thenAccept(server -> {
+            String text = ModerationFormats.warnDone(name, reason, server);
+            event.getHook().sendMessage(text).setAllowedMentions(Collections.emptySet()).queue();
+        }).exceptionally(error -> failed(event, error));
+    }
+
+    /** Answers a /warnings with the warns the player it names was given, in the channel. */
+    private void warnings(SlashCommandInteractionEvent event) {
+        String name = event.getOption("player").getAsString().trim();
+        // Before deferReply: a command can be answered only once, and "thinking" is already an answer
+        if (!Protocol.PLAYER_NAME.matcher(name).matches()) {
+            event.reply(ModerationFormats.notAName()).setEphemeral(true).queue();
+            return;
+        }
+        event.deferReply().queue();
+        context.warnings(name).thenAccept(warns -> {
+            for (String message : ModerationFormats.warningList(name, warns)) {
+                event.getHook().sendMessage(message).setAllowedMentions(Collections.emptySet()).queue();
+            }
         }).exceptionally(error -> failed(event, error));
     }
 
@@ -242,7 +396,20 @@ final class DiscordListener extends ListenerAdapter {
      */
     private void answer(SlashCommandInteractionEvent event, String server, String name, String defaultCommand,
             List<String> args) {
-        context.runCommand(server, name, defaultCommand, args).whenComplete((answer, error) -> {
+        post(event, server, name, context.runCommand(server, name, defaultCommand, args));
+    }
+
+    /**
+     * Posts what one game server answered to a command, or why it gave no answer, once result is complete, in a
+     * reply that is already "thinking".
+     *
+     * @param server the id of the game server that was asked.
+     * @param name the command's name, as the message shows it.
+     * @param result that server's answer to the command, which may come later.
+     */
+    private static void post(SlashCommandInteractionEvent event, String server, String name,
+            CompletableFuture<C2SCommandResult> result) {
+        result.whenComplete((answer, error) -> {
             List<String> messages;
             if (error != null) {
                 messages = Collections.singletonList(DiscordFormats.commandFailed(server, name, error.getMessage()));

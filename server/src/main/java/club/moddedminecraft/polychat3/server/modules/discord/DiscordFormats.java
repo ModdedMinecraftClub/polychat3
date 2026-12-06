@@ -263,7 +263,7 @@ final class DiscordFormats {
     }
 
     /** The server id in upper case in a code span, with a space after it: {@code `[A5]` }. */
-    private static String tag(String server) {
+    static String tag(String server) {
         return "`[" + server.toUpperCase(Locale.ROOT) + "]` ";
     }
 

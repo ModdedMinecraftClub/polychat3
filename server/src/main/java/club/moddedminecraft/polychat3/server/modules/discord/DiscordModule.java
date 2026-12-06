@@ -27,6 +27,7 @@ import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.requests.GatewayIntent;
+import net.dv8tion.jda.api.requests.restaction.CommandListUpdateAction;
 import net.dv8tion.jda.api.utils.messages.MessageRequest;
 
 /** Joins the network's chat with one Discord channel, through a bot. */
@@ -103,22 +104,38 @@ public class DiscordModule implements Module {
         context.onRelayed(this::relayed);
         jda.addEventListener(
                 new DiscordListener(context, this, SERVER_ID, config.getChatChannelId()));
-        chatChannel.getGuild().updateCommands()
-                .addCommands(Commands.slash("online", "Show every game server and who is on it"),
-                        Commands.slash("tps", "Show how well a game server keeps up").addOption(OptionType.STRING,
-                                "server", "The server's id, for example a5", true),
-                                Commands.slash("restart", "Restart a game server").addOption(OptionType.STRING,
-                                "server", "The server's id, for example a5", true),
-                        Commands.slash("exec", "Run a console command on a game server")
-                                .addOption(OptionType.STRING, "server", "The server's id, for example a5, or all", true)
-                                .addOption(OptionType.STRING, "command", "The command you want to run", true),
-                        Commands.slash("reload", "Read the bot's config file again"),
-                        Commands.slash("mute", "Mute a player on every server").addOption(OptionType.STRING, "player",
+        CommandListUpdateAction commands = chatChannel.getGuild().updateCommands().addCommands(
+                Commands.slash("online", "Show every game server and who is on it"),
+                Commands.slash("tps", "Show how well a game server keeps up")
+                        .addOption(OptionType.STRING, "server", "The server's id, for example a5", true),
+                Commands.slash("restart", "Restart a game server")
+                        .addOption(OptionType.STRING, "server", "The server's id, for example a5", true),
+                Commands.slash("exec", "Run a console command on a game server")
+                        .addOption(OptionType.STRING, "server", "The server's id, for example a5, or all", true)
+                        .addOption(OptionType.STRING, "command", "The command you want to run", true),
+                Commands.slash("reload", "Read the bot's config file again"),
+                Commands.slash("mute", "Mute a player on every server")
+                        .addOption(OptionType.STRING, "player",
                                 "The player's name if they are online, or their UUID", true),
-                        Commands.slash("unmute", "Unmute a player on every server").addOption(OptionType.STRING,
-                                "player",
-                                "The player's name if they are online, or their UUID", true))
-                .queue();
+                Commands.slash("unmute", "Unmute a player on every server")
+                        .addOption(OptionType.STRING, "player",
+                                "The player's name if they are online, or their UUID", true));
+        // Off, these five are not registered, so Discord shows them to nobody
+        if (config.isGameModeration()) {
+            commands.addCommands(
+                    Commands.slash("ban", "Ban a player on every server")
+                            .addOption(OptionType.STRING, "player", "The player's Minecraft name", true)
+                            .addOption(OptionType.STRING, "reason", "Why, in one line", true),
+                    Commands.slash("unban", "Unban a player on every server")
+                            .addOption(OptionType.STRING, "player", "The player's Minecraft name", true),
+                    Commands.slash("bans", "Show who is banned"),
+                    Commands.slash("warn", "Warn a player, who is told in game")
+                            .addOption(OptionType.STRING, "player", "The player's Minecraft name", true)
+                            .addOption(OptionType.STRING, "reason", "Why, in one line", true),
+                    Commands.slash("warnings", "Show the warns a player was given")
+                            .addOption(OptionType.STRING, "player", "The player's Minecraft name", true));
+        }
+        commands.queue();
     }
 
     @Override
@@ -155,6 +172,14 @@ public class DiscordModule implements Module {
      */
     List<String> adminRoleIds() {
         return config.getAdminRoleIds();
+    }
+
+    /**
+     * The ids of the roles whose members may moderate players, from the config in use, so a /reload changes who
+     * may. Safe from any thread.
+     */
+    List<String> moderatorRoleIds() {
+        return config.getModeratorRoleIds();
     }
 
     /**

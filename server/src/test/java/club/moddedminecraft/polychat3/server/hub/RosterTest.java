@@ -2,6 +2,7 @@ package club.moddedminecraft.polychat3.server.hub;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -128,6 +129,76 @@ class RosterTest {
         roster.update("a", new C2SPlayerList(1, Collections.singletonList(ALEX)));
         roster.update("a", new C2SServerStatus(2, ServerState.CRASHED));
         assertTrue(roster.entry("a").getPlayers().isEmpty());
+    }
+
+    @Test
+    void startedListsOnlyServersThatAreStartedSorted() {
+        roster.connected(handshake("b", ServerState.STARTED), T0);
+        roster.connected(handshake("starting", ServerState.STARTING), T0);
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.connected(handshake("gone", ServerState.STARTED), T0);
+        roster.disconnected("gone");
+        assertEquals(Arrays.asList("a", "b"), roster.started());
+        roster.unresponsive(T0 + QUIET + 1);
+        assertEquals(Collections.emptyList(), roster.started(), "an unresponsive server is not started");
+    }
+
+    @Test
+    void uuidOfFindsAnOnlinePlayerWhateverTheCase() {
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.connected(handshake("b", ServerState.STARTED), T0);
+        roster.update("b", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        assertEquals(ALEX.getUuid(), roster.uuidOf("Alex"));
+        assertEquals(ALEX.getUuid(), roster.uuidOf("aLEX"));
+        assertNull(roster.uuidOf("Steve"), "nobody online has that name");
+        assertNull(roster.uuidOf("Ale"), "part of a name is another name");
+    }
+
+    @Test
+    void uuidOfIsNothingWhenTwoPlayersShareTheName() {
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.connected(handshake("b", ServerState.STARTED), T0);
+        roster.update("a", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        roster.update("b", new C2SPlayerList(1,
+                Collections.singletonList(new PlayerInfo("alex", "ec561538-f3fd-461d-aff5-086b22154bce"))));
+        assertNull(roster.uuidOf("Alex"));
+    }
+
+    @Test
+    void uuidOfTakesOnePlayerSeenOnTwoServersAsOne() {
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.connected(handshake("b", ServerState.STARTED), T0);
+        roster.update("a", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        roster.update("b", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        assertEquals(ALEX.getUuid(), roster.uuidOf("Alex"));
+    }
+
+    @Test
+    void serverOfFindsTheStartedServerAPlayerIsOn() {
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.connected(handshake("b", ServerState.STARTED), T0);
+        roster.update("b", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        assertEquals("b", roster.serverOf("Alex"));
+        assertEquals("b", roster.serverOf("aLEX"));
+        assertNull(roster.serverOf("Steve"), "nobody online has that name");
+    }
+
+    @Test
+    void serverOfTakesTheFirstByIdWhenAPlayerIsSeenOnTwo() {
+        roster.connected(handshake("b", ServerState.STARTED), T0);
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.update("a", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        roster.update("b", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        assertEquals("a", roster.serverOf("Alex"));
+    }
+
+    /** A game that is stopping, or that the hub can't hear, would not run the tell. */
+    @Test
+    void serverOfLeavesOutAServerThatIsNotStarted() {
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.update("a", new C2SPlayerList(1, Collections.singletonList(ALEX)));
+        roster.update("a", new C2SServerStatus(2, ServerState.STOPPING));
+        assertNull(roster.serverOf("Alex"));
     }
 
     private static final PlayerInfo ALEX = new PlayerInfo("Alex", "069a79f4-44e9-4726-a5be-fca90e38aaf5");

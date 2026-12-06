@@ -5,7 +5,6 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -100,10 +99,7 @@ final class Mutes {
     }
 
     private void save() throws IOException {
-        // Written next to the file and then moved over it, so a crash mid-write never leaves half a file
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.write(tmp, GSON.toJson(muted).getBytes(StandardCharsets.UTF_8));
-        Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        JsonFiles.write(file, GSON.toJson(muted));
     }
 
     /** @throws IllegalArgumentException if uuid isn't a dashed UUID. */

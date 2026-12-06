@@ -1,17 +1,27 @@
 {
     //An admin's /reload in Discord, or reload typed into the hub's console, reads this file again while the hub
-    //runs. A file with a mistake is refused and the settings in use stay. "bot_token", "chat_channel_id" and
-    //"info_channel_id" are only read when the hub starts, so a change to one of them needs a restart of the hub
+    //runs. A file with a mistake is refused and the settings in use stay. "bot_token", "chat_channel_id",
+    //"info_channel_id" and "enabled" in "game_moderation" are only read when the hub starts, so a change to one
+    //of them needs a restart of the hub
 
     //The bot's token from the Discord Developer Portal; must be set. Keep it secret
     "bot_token" : "",
     //The id of the channel where game chat and Discord chat meet; must be set.
     //In Discord: Settings, Advanced, Developer Mode on, then right-click the channel, Copy Channel ID
     "chat_channel_id" : "",
-    //The ids of the roles whose members may run /restart, /exec, /reload, /mute and /unmute, for example
-    //["123456789012345678"]. Empty means nobody may. In Discord: Server Settings, Roles, right-click a role,
-    //Copy Role ID
+    //The ids of the roles whose members may run /restart, /exec and /reload, and everything a moderator may,
+    //for example ["123456789012345678"]. Empty means nobody may. In Discord: Server Settings, Roles, right-click
+    //a role, Copy Role ID
     "admin_role_ids" : [],
+    //The ids of the roles whose members may run /mute and /unmute and, when "game_moderation" is on, /ban,
+    ///unban, /bans, /warn and /warnings. Empty means only the admin roles may
+    "moderator_role_ids" : [],
+    //Whether the bot offers /ban, /unban, /bans, /warn and /warnings. A ban or an unban goes to every game
+    //server; a warn is shown to the player in game, at once or when they next join. With "enabled" false
+    //Discord shows none of the five. /polychat ban, unban and warn in game work either way
+    "game_moderation" : {
+        "enabled" : false
+    },
     //The id of the channel where the bot keeps its info message up to date. Empty means no info message.
     //Not the chat channel, and a channel where this bot posts nothing else and nobody runs its commands:
     //after a restart the bot takes its own newest message there to be the info message and edits it
