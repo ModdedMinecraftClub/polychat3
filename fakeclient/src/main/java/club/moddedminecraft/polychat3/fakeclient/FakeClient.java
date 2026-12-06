@@ -18,8 +18,9 @@ import club.moddedminecraft.polychat3.core.payloads.ServerState;
 
 /**
  * A game server without the game, for testing against a hub: prints what the hub sends, sends each typed line as
- * chat, and stops cleanly on {@code /stop} or end of input. Arguments {@code --url}, {@code --id}, {@code --name}; the
- * token comes from {@code POLYCHAT_TOKEN}.
+ * chat, and stops cleanly on {@code /stop} or end of input. Three lines are staff commands from Tester instead of
+ * chat: {@code /ban name reason}, {@code /unban name} and {@code /warn name reason}. Arguments {@code --url},
+ * {@code --id}, {@code --name}; the token comes from {@code POLYCHAT_TOKEN}.
  */
 public final class FakeClient {
     // The fake player every typed line is sent as
@@ -73,7 +74,18 @@ public final class FakeClient {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         String line;
         while ((line = in.readLine()) != null && !line.equals("/stop")) {
-            session.chatMessage(PLAYER, PLAYER_UUID, line);
+            // Nothing is checked here, unlike in the mod, so a bad name or reason reaches the hub and shows what
+            // the hub does with it
+            String[] words = line.split(" ", 3);
+            if (words[0].equals("/ban") && words.length == 3) {
+                session.ban(words[1], true, words[2], PLAYER_UUID);
+            } else if (words[0].equals("/unban") && words.length == 2) {
+                session.ban(words[1], false, "", PLAYER_UUID);
+            } else if (words[0].equals("/warn") && words.length == 3) {
+                session.warn(words[1], words[2], PLAYER_UUID);
+            } else {
+                session.chatMessage(PLAYER, PLAYER_UUID, line);
+            }
         }
         // Runs the shutdown hook, which stops the session
         System.exit(0);

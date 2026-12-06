@@ -1,5 +1,7 @@
 package club.moddedminecraft.polychat3.client;
 
+import club.moddedminecraft.polychat3.core.Protocol;
+
 import computer.heather.goagnostic.api.annotations.Command;
 import computer.heather.goagnostic.api.annotations.Command.Argument;
 import computer.heather.goagnostic.api.annotations.Command.Executes;
@@ -101,6 +103,112 @@ public class PolychatCommand {
             }
             mod.session().mute(player.getUUID(), false, by(ctx.source));
             ctx.source.sendMessage("Player " + player.getName() + " has been unmuted.");
+        }
+
+    }
+
+    //Bans a player on every server on the network. The hub does the banning: this only tells it
+    @Command(name = "ban")
+    public static class Ban {
+
+        @Require
+        public static boolean checkPermission(CommandContext ctx) {
+            //2 is default op level
+            return ctx.source.permissionLevel() >= 2;
+        }
+
+        //A name, not PLAYER: the player need not be online, here or anywhere
+        @Argument(name = "player", type = ArgumentType.WORD)
+        @Argument(name = "reason", type = ArgumentType.GREEDY_STRING)
+        @Executes
+        public static void execute(CommandContext ctx) {
+            // @Require should already refuse this, but Forge 1.7.10 never calls it, so the check is made here too
+            if (!checkPermission(ctx)) {
+                ctx.source.sendMessage("You do not have permission to use this command.");
+                return;
+            }
+            String name = ctx.getArgument("player");
+            // Everything typed after the name, which can end in spaces
+            String typed = ctx.getArgument("reason");
+            String reason = typed.trim();
+            // The hub ignores a frame with a bad name or reason and says nothing, so they are refused here
+            if (!Protocol.PLAYER_NAME.matcher(name).matches()) {
+                ctx.source.sendMessage("That is not a Minecraft name.");
+                return;
+            }
+            if (!Protocol.REASON.matcher(reason).matches()) {
+                ctx.source.sendMessage("That is not a valid reason: 1 to 200 characters and no @.");
+                return;
+            }
+            PolychatClient.instance().session().ban(name, true, reason, by(ctx.source));
+            // "Sent", not "banned": the hub decides, and with the hub away the frame waits for it
+            ctx.source.sendMessage("Sent the ban of " + name + " to the hub: " + reason);
+        }
+
+    }
+
+    //Unbans a player on every server on the network
+    @Command(name = "unban")
+    public static class Unban {
+
+        @Require
+        public static boolean checkPermission(CommandContext ctx) {
+            //2 is default op level
+            return ctx.source.permissionLevel() >= 2;
+        }
+
+        @Argument(name = "player", type = ArgumentType.WORD)
+        @Executes
+        public static void execute(CommandContext ctx) {
+            // @Require should already refuse this, but Forge 1.7.10 never calls it, so the check is made here too
+            if (!checkPermission(ctx)) {
+                ctx.source.sendMessage("You do not have permission to use this command.");
+                return;
+            }
+            String name = ctx.getArgument("player");
+            if (!Protocol.PLAYER_NAME.matcher(name).matches()) {
+                ctx.source.sendMessage("That is not a Minecraft name.");
+                return;
+            }
+            // An unban carries no reason: the protocol wants empty text there
+            PolychatClient.instance().session().ban(name, false, "", by(ctx.source));
+            ctx.source.sendMessage("Sent the unban of " + name + " to the hub.");
+        }
+
+    }
+
+    //Warns a player. The hub records it and has the player told, now or when they next join
+    @Command(name = "warn")
+    public static class Warn {
+
+        @Require
+        public static boolean checkPermission(CommandContext ctx) {
+            //2 is default op level
+            return ctx.source.permissionLevel() >= 2;
+        }
+
+        @Argument(name = "player", type = ArgumentType.WORD)
+        @Argument(name = "reason", type = ArgumentType.GREEDY_STRING)
+        @Executes
+        public static void execute(CommandContext ctx) {
+            // @Require should already refuse this, but Forge 1.7.10 never calls it, so the check is made here too
+            if (!checkPermission(ctx)) {
+                ctx.source.sendMessage("You do not have permission to use this command.");
+                return;
+            }
+            String name = ctx.getArgument("player");
+            String typed = ctx.getArgument("reason");
+            String reason = typed.trim();
+            if (!Protocol.PLAYER_NAME.matcher(name).matches()) {
+                ctx.source.sendMessage("That is not a Minecraft name.");
+                return;
+            }
+            if (!Protocol.REASON.matcher(reason).matches()) {
+                ctx.source.sendMessage("That is not a valid reason: 1 to 200 characters and no @.");
+                return;
+            }
+            PolychatClient.instance().session().warn(name, reason, by(ctx.source));
+            ctx.source.sendMessage("Sent the warn for " + name + " to the hub: " + reason);
         }
 
     }
