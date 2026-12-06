@@ -324,10 +324,15 @@ final class DiscordListener extends ListenerAdapter {
             return;
         }
         event.deferReply().queue();
-        context.warnings(name).thenAccept(warns -> {
-            for (String message : ModerationFormats.warningList(name, warns)) {
-                event.getHook().sendMessage(message).setAllowedMentions(Collections.emptySet()).queue();
-            }
+        context.serverList().thenAccept(servers -> {
+            // The name as the game spells it when they are online; what was typed when they aren't
+            List<String> uuids = Players.uuidsNamed(servers, name);
+            String shown = uuids.isEmpty() ? name : Players.nameOf(servers, uuids.get(0));
+            context.warnings(name).thenAccept(warns -> {
+                for (String message : ModerationFormats.warningList(shown, warns)) {
+                    event.getHook().sendMessage(message).setAllowedMentions(Collections.emptySet()).queue();
+                }
+            }).exceptionally(error -> failed(event, error));
         }).exceptionally(error -> failed(event, error));
     }
 

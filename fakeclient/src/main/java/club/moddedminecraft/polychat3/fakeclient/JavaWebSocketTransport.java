@@ -63,6 +63,9 @@ public final class JavaWebSocketTransport implements Transport {
         };
         // PROTOCOL.md "Keepalive": ping every 30 s, close with 1006 if no pong within 45 s
         client.setConnectionLostTimeout(30);
+        // Daemon threads, so the socket can't keep the JVM alive once everything else has ended: the shutdown hook
+        // that sends stopped only runs when the JVM starts to exit
+        client.setDaemon(true);
         client.connect();
     }
 
