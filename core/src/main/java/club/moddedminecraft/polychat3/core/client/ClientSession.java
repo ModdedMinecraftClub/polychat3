@@ -20,6 +20,7 @@ import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.ProtocolError;
 import club.moddedminecraft.polychat3.core.payloads.ProtocolException;
 import club.moddedminecraft.polychat3.core.payloads.ServerState;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SBan;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SChatMessage;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SEvent;
@@ -30,6 +31,7 @@ import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerJoin;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerLeave;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerStatus;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SWarn;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CAcknowledgement;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CChatMessage;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CHandshakeAccepted;
@@ -289,6 +291,30 @@ public final class ClientSession {
     /** Staff on this server muted or unmuted a player. */
     public void mute(String target, boolean muted, String by) {
         thread.execute(logged(() -> send(new C2SMute(++seq, target, muted, by))));
+    }
+
+    /**
+     * Staff on this server banned or unbanned a player on every server. Buffered until the hub has it, so one
+     * made while the hub is away still arrives.
+     *
+     * @param target the player's Minecraft name.
+     * @param banned true to ban, false to unban.
+     * @param reason why, in one line; empty text for an unban.
+     * @param by the staff member's Minecraft UUID, or {@code console}.
+     */
+    public void ban(String target, boolean banned, String reason, String by) {
+        thread.execute(logged(() -> send(new C2SBan(++seq, target, banned, reason, by))));
+    }
+
+    /**
+     * Staff on this server warned a player. Buffered as a ban is.
+     *
+     * @param target the player's Minecraft name.
+     * @param reason why, in one line.
+     * @param by the staff member's Minecraft UUID, or {@code console}.
+     */
+    public void warn(String target, String reason, String by) {
+        thread.execute(logged(() -> send(new C2SWarn(++seq, target, reason, by))));
     }
 
     /** This server's state changed. Also the state the next {@code handshake} carries. */

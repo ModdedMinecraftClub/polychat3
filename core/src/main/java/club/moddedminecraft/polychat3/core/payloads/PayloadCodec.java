@@ -11,6 +11,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.Strictness;
 
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SBan;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SChatMessage;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SHandshake;
@@ -20,6 +21,7 @@ import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerJoin;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerLeave;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerStatus;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SWarn;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CAcknowledgement;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CChatMessage;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CHandshakeAccepted;
@@ -59,7 +61,9 @@ public final class PayloadCodec {
             .register(C2SPlayerList.TYPE, C2SPlayerList.class)
             .register(C2SServerStatus.TYPE, C2SServerStatus.class)
             .register(C2SCommandResult.TYPE, C2SCommandResult.class)
+            .register(C2SBan.TYPE, C2SBan.class)
             .register(C2SMute.TYPE, C2SMute.class)
+            .register(C2SWarn.TYPE, C2SWarn.class)
             .register(ProtocolError.TYPE, ProtocolError.class);
 
     /** Decodes what the hub sends. Used by the client. */

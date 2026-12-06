@@ -12,6 +12,16 @@ public final class Protocol {
     public static final int MAX_FRAME_BYTES = 1_048_576; // 1 MiB
     /** A valid server id: 1 to 16 lowercase letters, digits, {@code _} or {@code -}. */
     public static final Pattern SERVER_ID = Pattern.compile("[a-z0-9_-]{1,16}");
+    /**
+     * A valid Minecraft player name: 1 to 16 letters, digits or {@code _}. Nothing else may reach a game's console
+     * as a name: the game reads {@code @a} there as every player.
+     */
+    public static final Pattern PLAYER_NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
+    /**
+     * A valid reason for a ban or a warn: 1 to 200 characters on one line, not starting with a space, and without
+     * {@code @}, which the game could read as a selector such as {@code @a}.
+     */
+    public static final Pattern REASON = Pattern.compile("[^@\\s][^@\\r\\n]{0,199}");
 
     /** Client shutting down, after sending {@code serverStatus} {@code stopped} or {@code crashed}. */
     public static final int CLOSE_NORMAL = 1000;

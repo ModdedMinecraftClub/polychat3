@@ -86,7 +86,7 @@ would break the protocol.
 ## Field types
 
 `seq`, `lastSeq`, `session`, `hubSession` and `lastRelayed` are 64-bit integers. `version`, `online` and
-`maxPlayers` are integers. `ok`, `truncated` and `muted` are booleans (`muted` is an array in `muteList`). `uuid` is a dashed
+`maxPlayers` are integers. `ok`, `truncated`, `muted` and `banned` are booleans (`muted` is an array in `muteList`). `uuid` is a dashed
 Minecraft UUID. Everything else is a string or an array.
 
 A frame holds no other kind of number, and an integer is written as digits
@@ -111,6 +111,8 @@ and otherwise ignores a `serverStatus` with one.
 | `serverStatus` | `seq`, `state` |
 | `commandResult` | `seq`, `id`, `ok`, `output`, `truncated` |
 | `mute` | `seq`, `target`, `muted`, `by` |
+| `ban` | `seq`, `target`, `banned`, `reason`, `by` |
+| `warn` | `seq`, `target`, `reason`, `by` |
 | `protocolError` | `code`, `message` |
 
 - `handshake`:
@@ -133,6 +135,12 @@ and otherwise ignores a `serverStatus` with one.
 - `mute`: a staff member on this server muted (`muted: true`) or unmuted the
   player with Minecraft UUID `target`. `by` is the staff member's UUID, or
   `console` when the server console (or RCON) did it. See "Mutes".
+- `ban`: a staff member on this server banned (`banned: true`) or unbanned the
+  player with Minecraft name `target`. `reason` is one line of text; it may be
+  empty for an unban. `by` is as in `mute`. See "Bans".
+- `warn`: a staff member on this server warned the player with Minecraft name
+  `target`. `reason` is one line of text and never empty. `by` is as in `mute`.
+  See "Warns".
 
 ## Messages, hub to client (`s2c`)
 
@@ -171,8 +179,9 @@ and otherwise ignores a `serverStatus` with one.
 - `systemMessage`: `kind` is `broadcast`, `restart` or `info`. The hub sends it
   to every connected game server, or to one server only when it is about that
   server alone, such as the countdown before its restart.
-- `muteList`: every muted player's Minecraft UUID, sent right after
-  `handshakeAccepted`. It replaces the client's copy of the list.
+- `muteList`: every muted player's Minecraft UUID, sent after
+  `handshakeAccepted` and any replayed frames. It replaces the client's copy of
+  the list.
 - `mute`: one player was muted or unmuted, sent to every server. `by` is a
   Minecraft UUID for an in-game mute, `console` for one from a server console,
   or the Discord user id for a Discord one.
@@ -193,6 +202,40 @@ and otherwise ignores a `serverStatus` with one.
   player's chat on its own server.
 - The hub also drops a `chatMessage` whose `senderId` is muted, in case a
   client's copy is behind. It acknowledges it, logs it and does not relay it.
+
+## Bans
+
+- The hub owns the ban list, keyed by Minecraft name, and keeps it across
+  restarts. A name is 1 to 16 letters, digits and `_`; upper and lower case are
+  the same player. Staff change the list in game (c2s `ban`) or through a hub
+  module such as Discord.
+- Game servers enforce it with the game's own ban list. On every change the hub
+  sends every server whose state is `started`, including the one the change
+  came from, a `runCommand` named `ban` (default `ban $args`, `args` the name
+  and the reason) or `pardon` (default `pardon $args`, `args` the name). A
+  server in any other state gets the change with the whole list, below.
+- When a server reports `started`, also after a reconnect, or comes back from
+  `unresponsive` to `started`, the hub runs the whole list on it, one command
+  at a time: `ban` for every banned player and `pardon` for every unbanned
+  one. A new server needs no copy of a ban file. A command that fails because
+  the player is already banned, or is not banned, is expected.
+- A reason is 1 to 200 characters on one line. It does not start with a space
+  and holds no `@`, which a game could read as a selector such as `@a`.
+- The hub ignores a `ban` whose `target` is not a name or whose `reason` is not
+  a reason; an unban may also carry an empty `reason`. It still acknowledges it
+  and logs it.
+- Nothing about a ban is sent to the mod itself: the game refuses a banned
+  player at login.
+
+## Warns
+
+- The hub keeps every warn across restarts. Staff warn in game (c2s `warn`) or
+  through a hub module such as Discord.
+- The hub tells the player with a `runCommand` named `warn` (default
+  `tell $args`, `args` the name and the line to show) on the server they are
+  on. When they are on none, it does so on the server they next join.
+- The hub ignores a `warn` whose `target` is not a name or whose `reason` is
+  not a reason, as in "Bans". It still acknowledges it and logs it.
 
 ## Errors
 
@@ -238,14 +281,14 @@ including a new type, bumps it by one in the next release.
 ## Sequence numbers, acknowledgements and replay
 
 - Events are `chatMessage`, `playerJoin`, `playerLeave`, `playerList`,
-  `serverStatus`, `commandResult` and `mute`. Each carries `seq`: 1 for the first event a
+  `serverStatus`, `commandResult`, `mute`, `ban` and `warn`. Each carries `seq`: 1 for the first event a
   client process sends, plus one for every event after it.
 - `seq` belongs to the session. After a restart the client has a new `session`
   and starts again at 1, and the hub starts counting again from 0.
 - The hub sends `acknowledgement` after it has processed an event. One
   `acknowledgement` may cover several events.
 - The client buffers every `chatMessage`, `playerJoin`, `playerLeave`,
-  `serverStatus` and `mute` until an `acknowledgement` covers it, up to 200 events, dropping
+  `serverStatus`, `mute`, `ban` and `warn` until an `acknowledgement` covers it, up to 200 events, dropping
   the oldest when full. `playerList` and `commandResult` are not buffered.
 - An event with `seq` at or below the hub's last accepted `seq` for that session
   is a duplicate. The hub acknowledges it again and does not process it.
@@ -341,6 +384,9 @@ Backoff is 1, 2, 4, 8, 16, then 30 s, with 20 % jitter.
 > {"type":"serverStatus","state":"stopping","seq":4}
 < {"type":"runCommand","id":"c-7","name":"tps","default":"forge tps","args":[]}
 > {"type":"commandResult","id":"c-7","ok":true,"output":"Overall: Mean TPS: 20.0","truncated":false,"seq":5}
+> {"type":"ban","target":"Griefer99","banned":true,"reason":"griefing spawn","by":"069a79f4-...","seq":6}
+< {"type":"runCommand","id":"c-8","name":"ban","default":"ban $args","args":["Griefer99","griefing spawn"]}
+> {"type":"warn","target":"Alex","reason":"spamming chat","by":"console","seq":7}
 < {"type":"systemMessage","message":"Server restarting in 60 s","kind":"restart"}
 < {"type":"chatMessage","player":"Alex","senderId":"ec561538-...","message":"hello!","server":"a5","serverName":"All the Mods 5","seq":41}
 < {"type":"chatMessage","player":"Heather","senderId":"123456789012345678","message":"hi from Discord","server":"discord","serverName":"Discord","seq":42}

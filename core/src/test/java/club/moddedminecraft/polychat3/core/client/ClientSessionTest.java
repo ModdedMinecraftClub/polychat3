@@ -28,10 +28,12 @@ import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.ProtocolError;
 import club.moddedminecraft.polychat3.core.payloads.ProtocolException;
 import club.moddedminecraft.polychat3.core.payloads.ServerState;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SBan;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SEvent;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SHandshake;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SWarn;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CAcknowledgement;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CChatMessage;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CHandshakeAccepted;
@@ -252,6 +254,32 @@ class ClientSessionTest {
         chats(1);
         reconnect(1);
         assertEquals(Arrays.asList("chatMessage 3", "playerList 4"), eventsSent());
+    }
+
+    /** A ban, an unban and a warn go out as the frames PROTOCOL.md gives, numbered like every other event. */
+    @Test
+    void banAndWarnSendTheirFrames() throws Exception {
+        accept();
+        session.ban("Griefer99", true, "griefing spawn", "069a79f4-44e9-4726-a5be-fca90e38aaf5");
+        session.ban("Griefer99", false, "", "console");
+        session.warn("Alex", "spamming chat", "console");
+        sync();
+        List<String> sent = transport.sent.subList(transport.sent.size() - 3, transport.sent.size());
+        assertEquals(Arrays.asList(
+                PayloadCodec.encode(new C2SBan(2, "Griefer99", true, "griefing spawn",
+                        "069a79f4-44e9-4726-a5be-fca90e38aaf5")),
+                PayloadCodec.encode(new C2SBan(3, "Griefer99", false, "", "console")),
+                PayloadCodec.encode(new C2SWarn(4, "Alex", "spamming chat", "console"))), sent);
+    }
+
+    /** A ban or a warn the hub never got is buffered, so a reconnect sends it again: staff need not repeat it. */
+    @Test
+    void banAndWarnAreResentAfterAReconnect() throws Exception {
+        accept();
+        session.ban("Griefer99", true, "griefing spawn", "console");
+        session.warn("Alex", "spamming chat", "console");
+        reconnect(1);
+        assertEquals(Arrays.asList("ban 2", "warn 3", "playerList 4"), eventsSent());
     }
 
     @Test
