@@ -14,16 +14,20 @@ public final class S2CServerEntry {
     private final String colour;
     private final String address;
     private final int maxPlayers;
+    private final String loader;
+    private final String minecraft;
     private final ServerState state;
     private final List<PlayerInfo> players;
 
-    public S2CServerEntry(String id, String name, String colour, String address, int maxPlayers,
-            ServerState state, List<PlayerInfo> players) {
+    public S2CServerEntry(String id, String name, String colour, String address, int maxPlayers, String loader,
+            String minecraft, ServerState state, List<PlayerInfo> players) {
         this.id = id;
         this.name = name;
         this.colour = colour;
         this.address = address;
         this.maxPlayers = maxPlayers;
+        this.loader = loader;
+        this.minecraft = minecraft;
         this.state = state;
         this.players = players;
     }
@@ -61,6 +65,22 @@ public final class S2CServerEntry {
      */
     public int getMaxPlayers() {
         return maxPlayers;
+    }
+
+    /**
+     * @return the mod loader from the server's last {@code serverInfo}, for example {@code forge}; empty text if it
+     *         has sent none.
+     */
+    public String getLoader() {
+        return loader;
+    }
+
+    /**
+     * @return the Minecraft version from the server's last {@code serverInfo}, for example {@code 1.12}; empty text
+     *         if it has sent none.
+     */
+    public String getMinecraft() {
+        return minecraft;
     }
 
     /**

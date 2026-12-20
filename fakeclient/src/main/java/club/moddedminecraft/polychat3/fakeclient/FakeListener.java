@@ -31,8 +31,11 @@ final class FakeListener implements MessageListener {
     @Override
     public void servers(List<S2CServerEntry> servers) {
         for (S2CServerEntry server : servers) {
+            // Both are empty until the server has sent a serverInfo
+            String runs = server.getMinecraft().isEmpty() ? ""
+                    : ", " + server.getLoader() + " " + server.getMinecraft();
             System.out.println("* " + server.getId() + " (" + server.getName() + ") " + server.getState() + ", "
-                    + server.getPlayers().size() + " online");
+                    + server.getPlayers().size() + " online" + runs);
         }
     }
 

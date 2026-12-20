@@ -31,8 +31,8 @@
     //A link inside < > shows no preview
     "info_text" : [],
     //The game servers the info message lists, in this order. Only "id" is needed: the id the server connects with.
-    //"name" and "address" default to what the server itself reports. Put servers of the same "minecraft"
-    //version next to each other: each run of them gets one heading. For example
+    //"name", "address" and "minecraft" default to what the server itself reports. Put servers of the same
+    //"minecraft" version next to each other: each run of them gets one heading. For example
     //[{"id": "a5", "name": "All the Mods 5", "address": "a5.example.com", "minecraft": "1.15.2",
     //  "pack_version": "1.56", "note": "Resets every three months"}]
     "info_servers" : [],

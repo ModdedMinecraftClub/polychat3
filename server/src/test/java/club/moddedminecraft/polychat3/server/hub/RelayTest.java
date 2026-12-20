@@ -57,8 +57,8 @@ class RelayTest {
 
     /** Chat from Steve on a game server, relayed as the hub does it. */
     private S2CRelayed gameChat(String server, String message) {
-        S2CServerEntry origin = new S2CServerEntry(server, "Server " + server, "white", "", 20, ServerState.STARTED,
-                Collections.<PlayerInfo>emptyList());
+        S2CServerEntry origin = new S2CServerEntry(server, "Server " + server, "white", "", 20, "", "",
+                ServerState.STARTED, Collections.<PlayerInfo>emptyList());
         return relay.relayed(origin, new C2SChatMessage(1, "Steve", STEVE, message));
     }
 }

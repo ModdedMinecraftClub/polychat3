@@ -91,6 +91,18 @@ public class PolychatClient extends GoAgnosticMod{
 
     }
 
+    /**
+     * Tells the hub which mod loader and Minecraft version this server runs. Go!Agnostic knows the target only after
+     * the constructor, so this is the first place to ask for it.
+     */
+    @Override
+    public void onServerStarting() {
+        Target target = getTarget();
+        String loader = target.getModloader().toString().toLowerCase(Locale.ROOT);
+        String minecraft = target.getMCVersion().toString();
+        session.serverInfo(loader, minecraft);
+    }
+
     @Override
     public void onServerStarted() {
         session.serverStatus(ServerState.STARTED);

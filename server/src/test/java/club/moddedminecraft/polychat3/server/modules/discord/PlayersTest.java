@@ -25,8 +25,8 @@ class PlayersTest {
     private static final PlayerInfo OTHER_STEVE = new PlayerInfo("Steve", OTHER_STEVE_UUID);
 
     private static S2CServerEntry server(String id, PlayerInfo... players) {
-        return new S2CServerEntry(id, "Name of " + id, "yellow", id + ".example.com", 40, ServerState.STARTED,
-                Arrays.asList(players));
+        return new S2CServerEntry(id, "Name of " + id, "yellow", id + ".example.com", 40, "", "",
+                ServerState.STARTED, Arrays.asList(players));
     }
 
     @Test

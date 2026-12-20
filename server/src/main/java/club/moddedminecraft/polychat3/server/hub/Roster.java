@@ -13,6 +13,7 @@ import club.moddedminecraft.polychat3.core.payloads.c2s.C2SHandshake;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerJoin;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerLeave;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerInfo;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerStatus;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 
@@ -30,18 +31,27 @@ final class Roster {
     private final Map<String, Entry> servers = new TreeMap<>();
 
     /**
-     * Records a server after its handshake is accepted, replacing what was known before. Players start empty:
-     * the client sends a fresh {@code playerList} right after {@code handshakeAccepted}.
+     * Records a server after its handshake is accepted, replacing what was known before, except its loader and
+     * Minecraft version: those stay until its next {@code serverInfo}, so a server that restarts keeps them while
+     * it loads. Players start empty: the client sends a fresh {@code playerList} right after
+     * {@code handshakeAccepted}.
      *
      * @param now {@link System#nanoTime()} when the handshake was accepted, which counts as hearing from the server.
      */
     void connected(C2SHandshake handshake, long now) {
-        servers.put(handshake.getServer(), new Entry(handshake, now));
+        Entry entry = new Entry(handshake, now);
+        Entry old = servers.get(handshake.getServer()); // what the map holds for this id now
+        if (old != null) { // a first connection has no old entry
+            entry.loader = old.loader;
+            entry.minecraft = old.minecraft;
+        }
+        servers.put(handshake.getServer(), entry);
     }
 
     /**
      * Applies a new, not duplicate, event: {@code playerList} replaces the players, {@code playerJoin} and
-     * {@code playerLeave} change them, {@code serverStatus} sets the state. Other events change nothing. A
+     * {@code playerLeave} change them, {@code serverStatus} sets the state, {@code serverInfo} sets the loader and
+     * Minecraft version. Other events change nothing. A
      * {@code playerJoin} for a uuid already listed replaces that entry, so a player is never listed twice. A
      * {@code serverStatus} of {@code stopped} or {@code crashed} also empties the players, since a game that shuts
      * down may send no {@code playerLeave} for the players it kicks.
@@ -67,6 +77,10 @@ final class Roster {
             if (entry.state == ServerState.STOPPED || entry.state == ServerState.CRASHED) {
                 entry.players.clear();
             }
+        } else if (event instanceof C2SServerInfo) {
+            C2SServerInfo info = (C2SServerInfo) event;
+            entry.loader = info.getLoader();
+            entry.minecraft = info.getMinecraft();
         }
     }
 
@@ -135,8 +149,8 @@ final class Roster {
      */
     S2CServerEntry entry(String id) {
         Entry entry = find(id);
-        return new S2CServerEntry(entry.id, entry.name, entry.colour, entry.address, entry.maxPlayers,
-                entry.state, new ArrayList<>(entry.players));
+        return new S2CServerEntry(entry.id, entry.name, entry.colour, entry.address, entry.maxPlayers, entry.loader,
+                entry.minecraft, entry.state, new ArrayList<>(entry.players));
     }
 
     /**
@@ -221,6 +235,9 @@ final class Roster {
         final String colour;
         final String address;
         final int maxPlayers;
+        /** From the server's last {@code serverInfo}; empty text until it sends one. */
+        String loader = "";
+        String minecraft = "";
         /** What the other servers see: the client's own state, or one the hub set, like {@code offline}. */
         ServerState state;
         /** The last state the client itself reported, restored when an {@code unresponsive} server is heard again. */

@@ -151,7 +151,8 @@ final class InfoFormats {
     /**
      * The list of servers for the info message: every listed server's lines, in the config's order, with an empty
      * line between two servers. A heading such as {@code Minecraft 1.21.1} stands above each run of servers with
-     * the same Minecraft version. Empty when the config lists no server.
+     * the same Minecraft version, which is the config's or else the one the server reports. Empty when the config
+     * lists no server.
      *
      * @param listed the servers from the config, in the order to show them.
      * @param live every server the hub has heard from since it started, in any state.
@@ -164,7 +165,8 @@ final class InfoFormats {
         // The Minecraft version of the server before this one, so a heading is added only when it changes
         String previous = "";
         for (InfoServer server : listed) {
-            String version = server.getMinecraft();
+            S2CServerEntry entry = find(live, server.getId());
+            String version = minecraft(server, entry);
             // A new run of servers starts here: its heading
             if (!version.equals("") && !version.equals(previous)) {
                 text.append(HEADING_START).append("Minecraft ").append(version).append(HEADING_END).append('\n');
@@ -172,7 +174,7 @@ final class InfoFormats {
             // Two line breaks leave an empty line before the next server
             // The map gives null for a server with no time noted
             Long since = downSince.get(server.getId());
-            text.append(server(server, find(live, server.getId()), names, since)).append("\n\n");
+            text.append(server(server, entry, names, since)).append("\n\n");
             previous = version;
         }
         // The last server's two line breaks aren't wanted at the very end
@@ -198,6 +200,20 @@ final class InfoFormats {
         if (live != null && live.getAddress() != null) {
             // A backtick would end the code span the address is shown in
             return live.getAddress().replace("`", "");
+        }
+        return "";
+    }
+
+    /**
+     * The Minecraft version to show a server under: the config's, else the one the server itself reports, else
+     * empty. The reported one needs no escaping: the hub only keeps one that fits {@code Protocol.MINECRAFT}.
+     */
+    static String minecraft(InfoServer listed, S2CServerEntry live) {
+        if (!listed.getMinecraft().isEmpty()) {
+            return listed.getMinecraft();
+        }
+        if (live != null && live.getMinecraft() != null) {
+            return live.getMinecraft();
         }
         return "";
     }

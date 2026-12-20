@@ -68,7 +68,7 @@ class InfoFormatsTest {
         for (String player : players) {
             online.add(new PlayerInfo(player, "069a79f4-44e9-4726-a5be-fca90e38aaf5"));
         }
-        return new S2CServerEntry(id, "Name of " + id, "yellow", id + ".example.com", 40, state, online);
+        return new S2CServerEntry(id, "Name of " + id, "yellow", id + ".example.com", 40, "", "", state, online);
     }
 
     /** One entry of info_servers, read from JSON as the config is. */
@@ -120,7 +120,7 @@ class InfoFormatsTest {
         // With no address the time ends the line
         assertEquals("**A5**\n" + InfoFormats.RED + " crashed" + InfoFormats.SEP + "<t:60:R>",
                 InfoFormats.server(listed("{\"id\":\"a5\",\"address\":\"\"}"),
-                        new S2CServerEntry("a5", "", "yellow", null, 40, ServerState.CRASHED,
+                        new S2CServerEntry("a5", "", "yellow", null, 40, "", "", ServerState.CRASHED,
                                 Collections.emptyList()),
                         true, 60L));
     }
@@ -222,6 +222,39 @@ class InfoFormatsTest {
                 InfoFormats.servers(listed, Collections.emptyList(), true, NO_TIMES));
     }
 
+    /** A server as {@link #entry} gives it, that has also reported its Minecraft version. */
+    private static S2CServerEntry reporting(String id, String minecraft) {
+        return new S2CServerEntry(id, "Name of " + id, "yellow", id + ".example.com", 40, "forge", minecraft,
+                ServerState.STARTED, Collections.emptyList());
+    }
+
+    @Test
+    void aServerWithNoVersionInTheConfigIsHeadedByTheOneItReports() {
+        List<InfoServer> listed = Arrays.asList(listed("{\"id\":\"gtnh\"}"), listed("{\"id\":\"e2e\"}"),
+                listed("{\"id\":\"lobby\"}"));
+        List<S2CServerEntry> live = Arrays.asList(reporting("gtnh", "1.7.10"), reporting("e2e", "1.12"),
+                entry("lobby", ServerState.STARTED));
+        assertEquals(heading("1.7.10") + InfoFormats.server(listed.get(0), live.get(0), true, null) + "\n\n"
+                + heading("1.12") + InfoFormats.server(listed.get(1), live.get(1), true, null) + "\n\n"
+                + InfoFormats.server(listed.get(2), live.get(2), true, null),
+                InfoFormats.servers(listed, live, true, NO_TIMES));
+    }
+
+    @Test
+    void theConfigsVersionWinsOverTheReportedOne() {
+        InfoServer listed = listed("{\"id\":\"gtnh\",\"minecraft\":\"1.7.10\"}");
+        assertEquals("1.7.10", InfoFormats.minecraft(listed, reporting("gtnh", "1.12")));
+        assertEquals("1.7.10", InfoFormats.minecraft(listed, null));
+    }
+
+    @Test
+    void theReportedVersionIsUsedOnlyWhenThereIsOne() {
+        InfoServer listed = listed("{\"id\":\"gtnh\"}");
+        assertEquals("1.12", InfoFormats.minecraft(listed, reporting("gtnh", "1.12")));
+        assertEquals("", InfoFormats.minecraft(listed, entry("gtnh", ServerState.STARTING)), "none reported yet");
+        assertEquals("", InfoFormats.minecraft(listed, null), "never connected");
+    }
+
     @Test
     void eachListedServerShowsItsOwnEntryFromTheHub() {
         List<InfoServer> listed = Arrays.asList(listed("{\"id\":\"a5\"}"), listed("{\"id\":\"gtnh\"}"));
@@ -310,8 +343,8 @@ class InfoFormatsTest {
 
     @Test
     void aNameTheServerReportsCannotFormatTheMessage() {
-        S2CServerEntry live = new S2CServerEntry("a5", "**Loud** server", "yellow", "", 40, ServerState.STARTED,
-                Collections.emptyList());
+        S2CServerEntry live = new S2CServerEntry("a5", "**Loud** server", "yellow", "", 40, "", "",
+                ServerState.STARTED, Collections.emptyList());
         assertEquals("\\*\\*Loud\\*\\* server", InfoFormats.name(listed("{\"id\":\"a5\"}"), live));
     }
 
@@ -326,7 +359,7 @@ class InfoFormatsTest {
 
     @Test
     void anAddressTheServerReportsCannotEndItsCodeSpan() {
-        S2CServerEntry live = new S2CServerEntry("a5", "A5", "yellow", "a5.example.com` **hi**", 40,
+        S2CServerEntry live = new S2CServerEntry("a5", "A5", "yellow", "a5.example.com` **hi**", 40, "", "",
                 ServerState.STARTED, Collections.emptyList());
         assertEquals("a5.example.com **hi**", InfoFormats.address(listed("{\"id\":\"a5\"}"), live));
     }

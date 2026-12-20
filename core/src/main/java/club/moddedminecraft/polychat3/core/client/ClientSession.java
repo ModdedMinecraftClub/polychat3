@@ -30,6 +30,7 @@ import club.moddedminecraft.polychat3.core.payloads.c2s.C2SMute;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerJoin;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerLeave;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerInfo;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerStatus;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SWarn;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CAcknowledgement;
@@ -75,6 +76,10 @@ public final class ClientSession {
     // next handshake so the same hub can replay what this server missed
     private long hubSession;
     private long lastRelayed;
+    // The last serverInfo the mod gave, sent again after every handshakeAccepted; null until the mod gives one.
+    // Only the session's thread reads or writes them
+    private String loader;
+    private String minecraft;
 
     // Events the hub hasn't acknowledged yet, oldest first, as in PROTOCOL.md "Sequence numbers, acknowledgements
     // and replay". The oldest is dropped past MAX_UNACKED
@@ -188,12 +193,16 @@ public final class ClientSession {
                     lastRelayed = 0;
                 }
                 hubSession = handshakeAccepted.getSession();
-                // Resend what the hub missed, oldest first, then the players, as in PROTOCOL.md "Handshake"
+                // Resend what the hub missed, oldest first, then the players and the server's info, as in
+                // PROTOCOL.md "Handshake"
                 acknowledged(handshakeAccepted.getLastSeq());
                 for (C2SEvent event : unacked) {
                     transport.send(PayloadCodec.encode(event));
                 }
                 send(new C2SPlayerList(++seq, players.get()));
+                if (loader != null) {
+                    send(new C2SServerInfo(++seq, loader, minecraft));
+                }
                 listener.servers(handshakeAccepted.getServers());
             } else if (payload instanceof S2CAcknowledgement) {
                 acknowledged(((S2CAcknowledgement) payload).getSeq());
@@ -271,6 +280,21 @@ public final class ClientSession {
      */
     public void playerList() {
         thread.execute(logged(() -> send(new C2SPlayerList(++seq, players.get()))));
+    }
+
+    /**
+     * Tells the hub which mod loader and Minecraft version this server runs. The mod calls it once, when the game
+     * knows them; the session keeps both and sends them again after every {@code handshakeAccepted}. Never buffered.
+     *
+     * @param loader the mod loader in lower case, for example {@code forge}.
+     * @param minecraft the Minecraft version the mod was built for, for example {@code 1.12}.
+     */
+    public void serverInfo(String loader, String minecraft) {
+        thread.execute(logged(() -> {
+            this.loader = loader;
+            this.minecraft = minecraft;
+            send(new C2SServerInfo(++seq, loader, minecraft));
+        }));
     }
 
     /**
@@ -389,12 +413,12 @@ public final class ClientSession {
     }
 
     /**
-     * Buffers the event unless the spec says not to ({@code playerList}, {@code commandResult}), and sends it if this
-     * connection was accepted. Otherwise it waits in the buffer for the resend after the next
+     * Buffers the event unless the spec says not to ({@code playerList}, {@code serverInfo}, {@code commandResult}),
+     * and sends it if this connection was accepted. Otherwise it waits in the buffer for the resend after the next
      * {@code handshakeAccepted}.
      */
     private void send(C2SEvent event) {
-        if (!(event instanceof C2SPlayerList || event instanceof C2SCommandResult)) {
+        if (!(event instanceof C2SPlayerList || event instanceof C2SCommandResult || event instanceof C2SServerInfo)) {
             unacked.addLast(event);
             if (unacked.size() > MAX_UNACKED) {
                 unacked.removeFirst();

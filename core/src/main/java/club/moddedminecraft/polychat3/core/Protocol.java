@@ -22,6 +22,13 @@ public final class Protocol {
      * {@code @}, which the game could read as a selector such as {@code @a}.
      */
     public static final Pattern REASON = Pattern.compile("[^@\\s][^@\\r\\n]{0,199}");
+    /** A valid mod loader in {@code serverInfo}: 1 to 16 lowercase letters, for example {@code neoforge}. */
+    public static final Pattern LOADER = Pattern.compile("[a-z]{1,16}");
+    /**
+     * A valid Minecraft version in {@code serverInfo}: 1 to 16 lowercase letters, digits, {@code .} or {@code -},
+     * starting with a letter or digit, for example {@code 1.7.10}.
+     */
+    public static final Pattern MINECRAFT = Pattern.compile("[a-z0-9][a-z0-9.-]{0,15}");
 
     /** Client shutting down, after sending {@code serverStatus} {@code stopped} or {@code crashed}. */
     public static final int CLOSE_NORMAL = 1000;

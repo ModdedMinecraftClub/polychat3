@@ -17,6 +17,7 @@ import club.moddedminecraft.polychat3.core.payloads.ServerState;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SHandshake;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerJoin;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerInfo;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerStatus;
 
 /** The {@code unresponsive} rules from PROTOCOL.md "Keepalive", with made-up {@code now} values, and the player list. */
@@ -199,6 +200,39 @@ class RosterTest {
         roster.update("a", new C2SPlayerList(1, Collections.singletonList(ALEX)));
         roster.update("a", new C2SServerStatus(2, ServerState.STOPPING));
         assertNull(roster.serverOf("Alex"));
+    }
+
+    @Test
+    void loaderAndMinecraftAreEmptyUntilTheServerSendsThem() {
+        roster.connected(handshake("a", ServerState.STARTING), T0);
+        assertEquals("", roster.entry("a").getLoader());
+        assertEquals("", roster.entry("a").getMinecraft());
+    }
+
+    @Test
+    void serverInfoSetsLoaderAndMinecraft() {
+        roster.connected(handshake("a", ServerState.STARTING), T0);
+        roster.connected(handshake("b", ServerState.STARTING), T0);
+        roster.update("a", new C2SServerInfo(1, "forge", "1.12"));
+        assertEquals("forge", roster.entry("a").getLoader());
+        assertEquals("1.12", roster.entry("a").getMinecraft());
+        assertEquals("1.12", roster.others("b").get(0).getMinecraft(), "what handshakeAccepted.servers carries");
+        assertEquals("", roster.entry("b").getMinecraft(), "only the server that sent it");
+    }
+
+    /** A game that restarts connects while it loads and sends serverInfo much later; the hub shows the old one. */
+    @Test
+    void aNewHandshakeKeepsLoaderAndMinecraftUntilTheNextServerInfo() {
+        roster.connected(handshake("a", ServerState.STARTED), T0);
+        roster.update("a", new C2SServerInfo(1, "forge", "1.12"));
+        roster.disconnected("a");
+        assertEquals("1.12", roster.entry("a").getMinecraft(), "kept while offline");
+        roster.connected(handshake("a", ServerState.STARTING), T0 + seconds(60));
+        assertEquals("forge", roster.entry("a").getLoader());
+        assertEquals("1.12", roster.entry("a").getMinecraft());
+        roster.update("a", new C2SServerInfo(1, "neoforge", "1.21"));
+        assertEquals("neoforge", roster.entry("a").getLoader());
+        assertEquals("1.21", roster.entry("a").getMinecraft());
     }
 
     private static final PlayerInfo ALEX = new PlayerInfo("Alex", "069a79f4-44e9-4726-a5be-fca90e38aaf5");

@@ -20,7 +20,8 @@ import club.moddedminecraft.polychat3.core.payloads.ServerState;
  * A game server without the game, for testing against a hub: prints what the hub sends, sends each typed line as
  * chat, and stops cleanly on {@code /stop} or end of input. Three lines are staff commands from Tester instead of
  * chat: {@code /ban name reason}, {@code /unban name} and {@code /warn name reason}. Arguments {@code --url},
- * {@code --id}, {@code --name}; the token comes from {@code POLYCHAT_TOKEN}.
+ * {@code --id}, {@code --name}, and {@code --loader} and {@code --minecraft} for the {@code serverInfo} it sends;
+ * the token comes from {@code POLYCHAT_TOKEN}.
  */
 public final class FakeClient {
     // The fake player every typed line is sent as
@@ -36,6 +37,8 @@ public final class FakeClient {
         String url = options.getOrDefault("--url", "ws://localhost:5005");
         String id = options.getOrDefault("--id", "fake");
         String name = options.getOrDefault("--name", id);
+        String loader = options.getOrDefault("--loader", "fake");
+        String minecraft = options.getOrDefault("--minecraft", "1.21");
         // From the environment, so it never shows in shell history or ps
         String token = System.getenv("POLYCHAT_TOKEN");
         if (token == null || token.length() == 0) {
@@ -55,6 +58,7 @@ public final class FakeClient {
         // The server starts and Tester joins before the first connection: the events wait in the session's buffer
         // and go out after handshakeAccepted, followed by a player list that already has Tester
         session.serverStatus(ServerState.STARTED);
+        session.serverInfo(loader, minecraft);
         online.add(new PlayerInfo(PLAYER, PLAYER_UUID));
         session.playerJoin(PLAYER, PLAYER_UUID, online.size());
         session.start();

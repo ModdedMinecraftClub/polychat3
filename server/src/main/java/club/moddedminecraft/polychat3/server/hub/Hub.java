@@ -37,6 +37,7 @@ import club.moddedminecraft.polychat3.core.payloads.c2s.C2SHandshake;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SMute;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerJoin;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerInfo;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerStatus;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SWarn;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CAcknowledgement;
@@ -504,7 +505,8 @@ public final class Hub {
             return;
         }
         C2SEvent event = (C2SEvent) payload;
-        if (sequences.accept(id, event.getSeq()) && !mutedChat(id, event) && !hubOnlyStatus(id, event)) {
+        if (sequences.accept(id, event.getSeq()) && !mutedChat(id, event) && !hubOnlyStatus(id, event)
+                && !badServerInfo(id, event)) {
             roster.update(id, event);
             S2CRelayed relayed = relay.relayed(roster.entry(id), event);
             if (relayed != null) {
@@ -812,6 +814,24 @@ public final class Hub {
             return false;
         }
         LOG.warn("Ignoring serverStatus {} from {}: only the hub sets it", status.getState(), id);
+        return true;
+    }
+
+    /**
+     * @return true if event is a {@code serverInfo} whose loader or Minecraft version breaks the rules in
+     * PROTOCOL.md, which the hub logs and doesn't keep. It is still acknowledged. The log line leaves both values
+     * out: they are whatever the client sent, up to a whole frame long.
+     */
+    private boolean badServerInfo(String id, C2SEvent event) {
+        if (!(event instanceof C2SServerInfo)) {
+            return false;
+        }
+        C2SServerInfo info = (C2SServerInfo) event;
+        if (Protocol.LOADER.matcher(info.getLoader()).matches()
+                && Protocol.MINECRAFT.matcher(info.getMinecraft()).matches()) {
+            return false;
+        }
+        LOG.warn("Ignoring serverInfo from {}: its loader or Minecraft version is not valid", id);
         return true;
     }
 

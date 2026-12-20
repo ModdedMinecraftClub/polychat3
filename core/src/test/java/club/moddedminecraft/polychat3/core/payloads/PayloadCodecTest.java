@@ -55,6 +55,8 @@ class PayloadCodecTest {
                 "{\"type\":\"playerList\",\"players\":[null],\"seq\":1}",
                 "{\"type\":\"playerList\",\"players\":[{\"name\":\"a\",\"uuid\":\"u\",\"x\":1}],\"seq\":1}",
                 "{\"type\":\"playerList\",\"players\":[{\"name\":\"a\"}],\"seq\":1}",
+                "{\"type\":\"serverInfo\",\"loader\":\"forge\",\"seq\":1}",
+                "{\"type\":\"serverInfo\",\"loader\":\"forge\",\"minecraft\":1.12,\"seq\":1}",
         };
         for (String frame : frames) {
             assertThrows(ProtocolException.class, () -> PayloadCodec.C2S.decode(frame), frame);

@@ -108,6 +108,7 @@ and otherwise ignores a `serverStatus` with one.
 | `playerJoin` | `seq`, `player`, `uuid`, `online` |
 | `playerLeave` | `seq`, `player`, `uuid`, `online` |
 | `playerList` | `seq`, `players` (array of `{name, uuid}`) |
+| `serverInfo` | `seq`, `loader`, `minecraft` |
 | `serverStatus` | `seq`, `state` |
 | `commandResult` | `seq`, `id`, `ok`, `output`, `truncated` |
 | `mute` | `seq`, `target`, `muted`, `by` |
@@ -131,6 +132,15 @@ and otherwise ignores a `serverStatus` with one.
 - `playerJoin` and `playerLeave`: `online` is the player count afterwards.
 - `playerList`: the full list, sent after every `handshakeAccepted` and every
   5 minutes.
+- `serverInfo`: the mod loader this server runs and the Minecraft version the
+  mod was built for, both in lower case, for example `forge` and `1.12` (on a
+  1.12.2 server). Sent once the game knows them, which is after the
+  `handshake`, and again after every `handshakeAccepted`. The hub keeps both
+  for `handshakeAccepted.servers` until the server sends another, also while
+  the server is offline or restarting, and does not relay the frame.
+  `loader` is 1 to 16 lowercase letters. `minecraft` is 1 to 16 lowercase
+  letters, digits, `.` or `-`, starting with a letter or digit. The hub logs,
+  acknowledges and otherwise ignores a `serverInfo` that breaks either rule.
 - `commandResult`: `id` is the `id` of the `runCommand` it answers.
 - `mute`: a staff member on this server muted (`muted: true`) or unmuted the
   player with Minecraft UUID `target`. `by` is the staff member's UUID, or
@@ -162,7 +172,9 @@ and otherwise ignores a `serverStatus` with one.
 - `handshakeAccepted`: `session` is the hub's process start time in ms.
   `lastSeq` is the highest `seq` accepted from this server and session, `0` if
   none. An `S2CServerEntry` has `id`, `name`, `colour`,
-  `address`, `maxPlayers`, `state` and `players`.
+  `address`, `maxPlayers`, `loader`, `minecraft`, `state` and `players`.
+  `loader` and `minecraft` are from the server's last `serverInfo`, and empty
+  text if it has sent none.
 - `acknowledgement`: every event up to and including `seq` is accepted.
 - `chatMessage`, `playerJoin`, `playerLeave`, `playerList`, `serverStatus`:
   relayed from another server or a module, with `server` and `serverName` naming
@@ -268,7 +280,8 @@ never writes that frame to its log: it holds the token.
    handshake state again. It answers `handshakeAccepted`, then replays what
    the client missed; see "Replay to the client".
 6. The client resends its buffered events with `seq` above `lastSeq`, oldest
-   first, then sends a fresh `playerList`.
+   first, then sends a fresh `playerList`, and after it its `serverInfo` if
+   it has one.
 
 ## Versioning
 
@@ -281,7 +294,7 @@ including a new type, bumps it by one in the next release.
 ## Sequence numbers, acknowledgements and replay
 
 - Events are `chatMessage`, `playerJoin`, `playerLeave`, `playerList`,
-  `serverStatus`, `commandResult`, `mute`, `ban` and `warn`. Each carries `seq`: 1 for the first event a
+  `serverInfo`, `serverStatus`, `commandResult`, `mute`, `ban` and `warn`. Each carries `seq`: 1 for the first event a
   client process sends, plus one for every event after it.
 - `seq` belongs to the session. After a restart the client has a new `session`
   and starts again at 1, and the hub starts counting again from 0.
@@ -289,7 +302,7 @@ including a new type, bumps it by one in the next release.
   `acknowledgement` may cover several events.
 - The client buffers every `chatMessage`, `playerJoin`, `playerLeave`,
   `serverStatus`, `mute`, `ban` and `warn` until an `acknowledgement` covers it, up to 200 events, dropping
-  the oldest when full. `playerList` and `commandResult` are not buffered.
+  the oldest when full. `playerList`, `serverInfo` and `commandResult` are not buffered.
 - An event with `seq` at or below the hub's last accepted `seq` for that session
   is a duplicate. The hub acknowledges it again and does not process it.
 - Delivery is at-least-once.
@@ -371,7 +384,7 @@ Backoff is 1, 2, 4, 8, 16, then 30 s, with 20 % jitter.
 
 ```
 > {"type":"handshake","version":1,"server":"a5","name":"All the Mods 5","token":"...","session":1793130000000,"state":"started","colour":"yellow","address":"a5.example.net","maxPlayers":40,"hubSession":0,"lastRelayed":0}
-< {"type":"handshakeAccepted","version":1,"session":1793120000000,"lastSeq":0,"servers":[{"id":"gtnh","name":"GTNH","colour":"gold","address":"gtnh.example.net","maxPlayers":30,"state":"started","players":[{"name":"Steve","uuid":"069a79f4-..."}]}]}
+< {"type":"handshakeAccepted","version":1,"session":1793120000000,"lastSeq":0,"servers":[{"id":"gtnh","name":"GTNH","colour":"gold","address":"gtnh.example.net","maxPlayers":30,"loader":"forge","minecraft":"1.7.10","state":"started","players":[{"name":"Steve","uuid":"069a79f4-..."}]}]}
 < {"type":"muteList","muted":["1f2a3b4c-..."]}
 > {"type":"playerList","players":[{"name":"Alex","uuid":"ec561538-..."}],"seq":1}
 < {"type":"acknowledgement","seq":1}
@@ -387,6 +400,7 @@ Backoff is 1, 2, 4, 8, 16, then 30 s, with 20 % jitter.
 > {"type":"ban","target":"Griefer99","banned":true,"reason":"griefing spawn","by":"069a79f4-...","seq":6}
 < {"type":"runCommand","id":"c-8","name":"ban","default":"ban $args","args":["Griefer99","griefing spawn"]}
 > {"type":"warn","target":"Alex","reason":"spamming chat","by":"console","seq":7}
+> {"type":"serverInfo","loader":"forge","minecraft":"1.12","seq":8}
 < {"type":"systemMessage","message":"Server restarting in 60 s","kind":"restart"}
 < {"type":"chatMessage","player":"Alex","senderId":"ec561538-...","message":"hello!","server":"a5","serverName":"All the Mods 5","seq":41}
 < {"type":"chatMessage","player":"Heather","senderId":"123456789012345678","message":"hi from Discord","server":"discord","serverName":"Discord","seq":42}

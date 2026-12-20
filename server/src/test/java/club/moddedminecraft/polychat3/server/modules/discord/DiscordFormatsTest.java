@@ -130,7 +130,7 @@ class DiscordFormatsTest {
         for (String player : players) {
             infos.add(new PlayerInfo(player, "ec561538-f3fd-461d-aff5-086b22154bce"));
         }
-        return new S2CServerEntry(id, name, "white", address, maxPlayers, state, infos);
+        return new S2CServerEntry(id, name, "white", address, maxPlayers, "", "", state, infos);
     }
 
     @Test

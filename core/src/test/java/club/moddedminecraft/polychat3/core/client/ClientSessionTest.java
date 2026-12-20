@@ -33,6 +33,7 @@ import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SEvent;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SHandshake;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerInfo;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SWarn;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CAcknowledgement;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CChatMessage;
@@ -110,7 +111,7 @@ class ClientSessionTest {
     @Test
     void handshakeAcceptedGivesTheListenerTheServers() throws Exception {
         List<S2CServerEntry> servers = Collections.singletonList(new S2CServerEntry("gtnh", "GTNH", "gold",
-                "gtnh.example.net", 30, ServerState.STARTED,
+                "gtnh.example.net", 30, "forge", "1.7.10", ServerState.STARTED,
                 Collections.singletonList(new PlayerInfo("Steve", "069a79f4-44e9-4726-a5be-fca90e38aaf5"))));
         session.onOpen();
         session.onFrame(PayloadCodec.encode(new S2CHandshakeAccepted(Protocol.VERSION, 1793120000000L, 0, servers)));
@@ -165,6 +166,45 @@ class ClientSessionTest {
         // Not buffered: a reconnect resends nothing, only the fresh list after handshakeAccepted
         reconnect(0);
         assertEquals(Collections.singletonList("playerList 3"), eventsSent());
+    }
+
+    /** The info goes out when the mod gives it, and again after every handshakeAccepted, after the players. */
+    @Test
+    void serverInfoIsSentAtOnceAndAgainAfterEveryHandshake() throws Exception {
+        accept();
+        session.serverInfo("forge", "1.12");
+        assertEquals(Arrays.asList("playerList 1", "serverInfo 2"), eventsSent());
+        // Not buffered: a reconnect sends it once, from what the session kept
+        reconnect(0);
+        assertEquals(Arrays.asList("playerList 3", "serverInfo 4"), eventsSent());
+        C2SServerInfo info = (C2SServerInfo) PayloadCodec.C2S.decode(transport.sent.get(transport.sent.size() - 1));
+        assertEquals("forge", info.getLoader());
+        assertEquals("1.12", info.getMinecraft());
+    }
+
+    /** Given while there is no accepted connection, the info is kept and goes out after handshakeAccepted. */
+    @Test
+    void serverInfoGivenBeforeTheHandshakeIsSentAfterIt() throws Exception {
+        session.serverInfo("neoforge", "1.21");
+        sync();
+        assertTrue(transport.sent.isEmpty());
+        accept();
+        // The unsent one took seq 1
+        assertEquals(Arrays.asList("playerList 2", "serverInfo 3"), eventsSent());
+        C2SServerInfo info = (C2SServerInfo) PayloadCodec.C2S.decode(transport.sent.get(transport.sent.size() - 1));
+        assertEquals("neoforge", info.getLoader());
+        assertEquals("1.21", info.getMinecraft());
+    }
+
+    /** A second serverInfo replaces the first: the reconnect sends the newer values. */
+    @Test
+    void theLastServerInfoIsTheOneSentAgain() throws Exception {
+        accept();
+        session.serverInfo("forge", "1.12");
+        session.serverInfo("forge", "1.12.2");
+        reconnect(0);
+        C2SServerInfo info = (C2SServerInfo) PayloadCodec.C2S.decode(transport.sent.get(transport.sent.size() - 1));
+        assertEquals("1.12.2", info.getMinecraft());
     }
 
     /** An invalid frame doesn't stop the session: a valid frame after it still works. */

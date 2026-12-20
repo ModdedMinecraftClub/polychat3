@@ -20,6 +20,7 @@ import club.moddedminecraft.polychat3.core.payloads.c2s.C2SMute;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerJoin;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerLeave;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SPlayerList;
+import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerInfo;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SServerStatus;
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SWarn;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CAcknowledgement;
@@ -64,6 +65,7 @@ public final class PayloadCodec {
             .register(C2SBan.TYPE, C2SBan.class)
             .register(C2SMute.TYPE, C2SMute.class)
             .register(C2SWarn.TYPE, C2SWarn.class)
+            .register(C2SServerInfo.TYPE, C2SServerInfo.class)
             .register(ProtocolError.TYPE, ProtocolError.class);
 
     /** Decodes what the hub sends. Used by the client. */
