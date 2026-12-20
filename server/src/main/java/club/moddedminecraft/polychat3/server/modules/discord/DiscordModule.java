@@ -1,6 +1,7 @@
 package club.moddedminecraft.polychat3.server.modules.discord;
 
 import java.io.IOException;
+import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -20,9 +21,12 @@ import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerStatus;
 import club.moddedminecraft.polychat3.server.module.Module;
 import club.moddedminecraft.polychat3.server.module.ModuleContext;
+import club.moddedminecraft.polychat3.server.modules.discord.applications.ApplicationStore;
+import club.moddedminecraft.polychat3.server.modules.discord.applications.Applications;
 
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
@@ -57,6 +61,8 @@ public class DiscordModule implements Module {
     private TextChannel chatChannel;
     /** The bot's info message; null when the config names no info channel. */
     private InfoPanel infoPanel;
+    /** Applications to join a game server; null when the config has them switched off. */
+    private Applications applications;
     /** The timer that keeps the info message up to date; null when there is no info message. */
     private ScheduledFuture<?> infoTimer;
     /** The last state posted for each server, by id, so a repeated status isn't posted twice. Hub thread only. */
@@ -100,6 +106,12 @@ public class DiscordModule implements Module {
             // No game server can have connected yet, so the first message is built from an empty list
             showInfo(Collections.emptyList());
             infoTimer = context.every(INFO_REFRESH_SECONDS, TimeUnit.SECONDS, this::refreshInfo);
+        }
+        if (config.isApplications()) {
+            ApplicationStore store = new ApplicationStore(Paths.get("config/discord-applications.json"));
+            store.load();
+            applications = new Applications(jda, config.getApplications(), store, context, this::isModerator);
+            jda.addEventListener(applications);
         }
         context.onRelayed(this::relayed);
         jda.addEventListener(
@@ -163,6 +175,10 @@ public class DiscordModule implements Module {
         DiscordConfig loaded = context.config(DiscordConfig.class);
         loaded.validate();
         config = loaded;
+        // Switching applications on or off waits for a restart, so only a running one gets the new settings
+        if (applications != null && loaded.isApplications()) {
+            applications.reload(loaded.getApplications());
+        }
         return started.needRestart(loaded);
     }
 
@@ -180,6 +196,14 @@ public class DiscordModule implements Module {
      */
     List<String> moderatorRoleIds() {
         return config.getModeratorRoleIds();
+    }
+
+    /**
+     * @param member someone in the Discord server, or null when it can't be told who they are there.
+     * @return true if they may moderate players, by the config in use. Safe from any thread.
+     */
+    private boolean isModerator(Member member) {
+        return Admins.isModerator(adminRoleIds(), moderatorRoleIds(), DiscordListener.roleIds(member));
     }
 
     /**
@@ -209,6 +233,10 @@ public class DiscordModule implements Module {
                 if (previous != status.getState()) {
                     String line = DiscordFormats.status(status.getServer(), status.getServerName(), status.getState());
                     post(line);
+                }
+                // Approved applicants who could not be promoted while this server was down
+                if (applications != null && status.getState() == ServerState.STARTED) {
+                    applications.serverStarted(status.getServer());
                 }
                 if (DiscordFormats.running(status.getState())) {
                     downSince.remove(status.getServer());

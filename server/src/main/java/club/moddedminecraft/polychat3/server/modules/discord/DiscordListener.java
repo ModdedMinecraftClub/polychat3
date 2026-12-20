@@ -15,6 +15,7 @@ import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.server.module.ModuleContext;
 
+import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
@@ -195,11 +196,19 @@ final class DiscordListener extends ListenerAdapter {
      *         in this Discord server, so they pass no check.
      */
     private static List<String> roleIds(SlashCommandInteractionEvent event) {
+        return roleIds(event.getMember());
+    }
+
+    /**
+     * @param member someone in this Discord server, or null when it can't be told who they are here.
+     * @return the ids of the roles that person holds. Empty for null, so they pass no check.
+     */
+    static List<String> roleIds(Member member) {
         List<String> roles = new ArrayList<>();
-        if (event.getMember() == null) {
+        if (member == null) {
             return roles;
         }
-        for (Role role : event.getMember().getRoles()) {
+        for (Role role : member.getRoles()) {
             roles.add(role.getId());
         }
         return roles;

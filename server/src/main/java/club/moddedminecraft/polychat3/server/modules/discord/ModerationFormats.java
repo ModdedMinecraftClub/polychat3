@@ -11,7 +11,7 @@ import club.moddedminecraft.polychat3.server.hub.Warn;
  * The lines the bot answers /ban, /unban, /bans, /warn and /warnings with. What a game server itself answers to a ban
  * or an unban is shown by {@link DiscordFormats#commandMessages}, as for /exec.
  */
-final class ModerationFormats {
+public final class ModerationFormats {
     /** Characters kept free in each message of a list for the note that says how many lines were left out. */
     private static final int MORE_ROOM = 30;
 
@@ -22,12 +22,12 @@ final class ModerationFormats {
      * The reply when what was typed as a player can't be a Minecraft name. It doesn't repeat what was typed, which
      * may be far longer than one message holds.
      */
-    static String notAName() {
+    public static String notAName() {
         return "That is not a Minecraft name: 1 to 16 letters, digits and `_`.";
     }
 
     /** The reply when what was typed as a reason can't be used. It doesn't repeat what was typed either. */
-    static String notAReason() {
+    public static String notAReason() {
         return "That reason can't be used: it must be 1 to 200 characters and hold no `@`.";
     }
 

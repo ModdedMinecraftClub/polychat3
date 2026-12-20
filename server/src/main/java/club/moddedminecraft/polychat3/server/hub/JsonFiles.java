@@ -6,8 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-/** Writes the JSON files the hub keeps its lists in, such as the mute list. */
-final class JsonFiles {
+/** Writes the JSON files the hub and its modules keep their lists in, such as the mute list. */
+public final class JsonFiles {
     private JsonFiles() {
     }
 
@@ -16,7 +16,7 @@ final class JsonFiles {
      *
      * @throws IOException if the file can't be written; the old file is then still whole.
      */
-    static void write(Path file, String json) throws IOException {
+    public static void write(Path file, String json) throws IOException {
         // Written next to the file and then moved over it, so a crash mid-write never leaves half a file
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         Files.write(tmp, json.getBytes(StandardCharsets.UTF_8));

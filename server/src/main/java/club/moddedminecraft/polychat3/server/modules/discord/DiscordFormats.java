@@ -16,9 +16,9 @@ import net.dv8tion.jda.api.utils.MarkdownSanitizer;
  * The lines the bot posts in Discord for what happens on the game servers. Names and chat from the game are
  * escaped, so nothing a player types turns into Discord formatting.
  */
-final class DiscordFormats {
+public final class DiscordFormats {
     /** The most characters Discord takes in one message. */
-    static final int MESSAGE_LIMIT = 2000;
+    public static final int MESSAGE_LIMIT = 2000;
     /** The most messages one command's output is spread over. */
     static final int MAX_MESSAGES = 5;
     /**
@@ -97,7 +97,7 @@ final class DiscordFormats {
      * so when output was dropped, here or by the server itself. No message is longer than Discord's
      * {@link #MESSAGE_LIMIT}.
      */
-    static List<String> commandMessages(String server, String name, boolean ok, String output, boolean truncated) {
+    public static List<String> commandMessages(String server, String name, boolean ok, String output, boolean truncated) {
         String header = tag(server) + plain(name) + (ok ? ":" : " (error):");
         // Three backticks would close the code block early; trailing line breaks would only add empty lines
         String body = output.replace("```", "'''").replaceAll("\\s+$", "");
@@ -227,7 +227,7 @@ final class DiscordFormats {
      * Text made to fit in limit characters. Text that already fits comes back unchanged. Longer text is cut and
      * ends with …, so it is exactly limit characters long.
      */
-    static String fit(String text, int limit) {
+    public static String fit(String text, int limit) {
         if (text.length() <= limit) {
             return text;
         }
@@ -268,7 +268,7 @@ final class DiscordFormats {
     }
 
     /** Text from the game with Discord's formatting characters escaped, so it shows as typed. */
-    static String plain(String text) {
+    public static String plain(String text) {
         return MarkdownSanitizer.escape(text);
     }
 }

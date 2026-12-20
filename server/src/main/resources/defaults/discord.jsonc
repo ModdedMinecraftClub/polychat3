@@ -1,8 +1,8 @@
 {
     //An admin's /reload in Discord, or reload typed into the hub's console, reads this file again while the hub
     //runs. A file with a mistake is refused and the settings in use stay. "bot_token", "chat_channel_id",
-    //"info_channel_id" and "enabled" in "game_moderation" are only read when the hub starts, so a change to one
-    //of them needs a restart of the hub
+    //"info_channel_id", "enabled" in "game_moderation", and "enabled" and the three channel ids in
+    //"applications" are only read when the hub starts, so a change to one of them needs a restart of the hub
 
     //The bot's token from the Discord Developer Portal; must be set. Keep it secret
     "bot_token" : "",
@@ -39,5 +39,34 @@
     //Buttons under the info message that each open a web page, at most 25, five to a row. "label" is the text on
     //the button, at most 80 characters; "url" starts with http:// or https://. For example
     //[{"label": "Rules", "url": "https://example.com/rules"}, {"label": "Website", "url": "https://example.com"}]
-    "info_links" : []
+    "info_links" : [],
+    //People apply to join a game server through the bot. With "enabled" true the bot keeps a message with an
+    //Apply button in the apply channel. The button opens a form that asks for a Minecraft name, a server and a
+    //screenshot. Each application is posted in the staff channel with an Approve and a Reject button, which the
+    //admin and moderator roles may click. An approved applicant gets the server's Discord role and is promoted
+    //on that game server, at once or when it next starts; a rejected one is told the reason. With "enabled"
+    //false nothing below is read.
+    //The bot needs Manage Roles, a role of its own above every role it gives, and in the staff channel Attach
+    //Files and Read Message History. Applications are kept in config/discord-applications.json
+    "applications" : {
+        "enabled" : false,
+        //The id of the channel with the Apply button. The bot edits its own message there, so the button stays
+        //in one place
+        "apply_channel_id" : "",
+        //The id of the channel where applicants are told the result, with a ping. It may be the apply channel
+        "results_channel_id" : "",
+        //The id of the channel where staff decide. Not one of the two above: applicants must not see it
+        "staff_channel_id" : "",
+        //The lines of text above the Apply button, at most 2000 characters in all, for example
+        //["Apply to play on our servers.", "The screenshot must show your name in the launcher."]
+        "text" : [],
+        //The console command that promotes an approved applicant on a game server. $args is replaced by the
+        //Minecraft name. One game server can have its own, under the name promote in its mod's "commands"
+        "promote_command" : "ranks add $args member",
+        //The game servers people can apply for, at least 1 and at most 25, in the order the form lists them.
+        //"id" is the id the server connects with, "name" is what the form shows, at most 100 characters, and
+        //"role_id" is the id of the Discord role an approved applicant gets. For example
+        //[{"id": "a5", "name": "All the Mods 5", "role_id": "123456789012345678"}]
+        "servers" : []
+    }
 }

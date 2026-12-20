@@ -6,6 +6,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import club.moddedminecraft.polychat3.server.modules.discord.applications.ApplicationsConfig;
+
 /**
  * config/discord.jsonc: the bot's token, the channel where game chat and Discord chat meet, who may run the
  * commands that change a game server, and the bot's info message: its channel, its text, the servers it lists
@@ -27,6 +29,7 @@ public class DiscordConfig {
     private List<InfoServer> info_servers;
     private List<InfoLink> info_links;
     private GameModerationConfig game_moderation;
+    private ApplicationsConfig applications;
 
     /** The bot's token from the Discord Developer Portal. A secret: never log it or put it in a message. */
     public String getBotToken() {
@@ -119,6 +122,22 @@ public class DiscordConfig {
     }
 
     /**
+     * @return true if people can apply to join a game server through the bot. False when the "applications" object
+     *         is missing, as in a config file from before it, or its "enabled" is missing or false.
+     */
+    public boolean isApplications() {
+        if (applications != null) {
+            return applications.isEnabled();
+        }
+        return false;
+    }
+
+    /** The "applications" object. Null when the config has none, so ask {@link #isApplications()} first. */
+    public ApplicationsConfig getApplications() {
+        return applications;
+    }
+
+    /**
      * The settings that differ between this config and another and that the bot only reads when the hub starts, so
      * a /reload can't apply them. Both configs must have passed {@link #validate()}.
      *
@@ -141,6 +160,21 @@ public class DiscordConfig {
         // Through the method, not the field: a config without the object is one where it is off
         if (isGameModeration() != loaded.isGameModeration()) {
             keys.add("game_moderation.enabled");
+        }
+        // Switched on or off, in either direction
+        if (isApplications() != loaded.isApplications()) {
+            keys.add("applications.enabled");
+        } else if (isApplications()) {
+            // On in both. The bot keeps the three channels it found when the hub started
+            if (!applications.getApplyChannelId().equals(loaded.getApplications().getApplyChannelId())) {
+                keys.add("applications.apply_channel_id");
+            }
+            if (!applications.getResultsChannelId().equals(loaded.getApplications().getResultsChannelId())) {
+                keys.add("applications.results_channel_id");
+            }
+            if (!applications.getStaffChannelId().equals(loaded.getApplications().getStaffChannelId())) {
+                keys.add("applications.staff_channel_id");
+            }
         }
         return keys;
     }
@@ -209,6 +243,9 @@ public class DiscordConfig {
                 throw new IllegalArgumentException("info_links must hold links, has null");
             }
             link.validate();
+        }
+        if (isApplications()) {
+            applications.validate();
         }
     }
 }

@@ -312,4 +312,98 @@ class DiscordConfigTest {
         DiscordConfig loaded = config(REQUIRED + ",\"moderator_role_ids\":[\"444444444444444444\"]}");
         assertEquals(Collections.emptyList(), config(REQUIRED + "}").needRestart(loaded));
     }
+
+    /** An "applications" object that is switched on and passes its own validate(). */
+    private static final String APPLICATIONS = "{\"enabled\":true,\"apply_channel_id\":\"555555555555555555\","
+            + "\"results_channel_id\":\"666666666666666666\",\"staff_channel_id\":\"777777777777777777\","
+            + "\"servers\":[{\"id\":\"a5\",\"name\":\"All the Mods 5\",\"role_id\":\"888888888888888888\"}]}";
+
+    @Test
+    void applicationsAreOffUnlessTheFileSwitchesThemOn() {
+        DiscordConfig missing = config(REQUIRED + "}");
+        assertFalse(missing.isApplications());
+        assertNull(missing.getApplications());
+        assertFalse(config(REQUIRED + ",\"applications\":{}}").isApplications());
+        assertFalse(config(REQUIRED + ",\"applications\":{\"enabled\":false}}").isApplications());
+
+        DiscordConfig on = config(REQUIRED + ",\"applications\":" + APPLICATIONS + "}");
+        assertDoesNotThrow(on::validate);
+        assertTrue(on.isApplications());
+        assertEquals("555555555555555555", on.getApplications().getApplyChannelId());
+    }
+
+    @Test
+    void applicationsThatAreOffNeedNoOtherKey() {
+        assertDoesNotThrow(config(REQUIRED + "}")::validate);
+        assertDoesNotThrow(config(REQUIRED + ",\"applications\":{}}")::validate);
+        assertDoesNotThrow(config(REQUIRED + ",\"applications\":{\"enabled\":false}}")::validate);
+        // Nothing in it is checked while it is off, so a half-written object does not stop the hub
+        assertDoesNotThrow(config(REQUIRED
+                + ",\"applications\":{\"enabled\":false,\"apply_channel_id\":\"#apply\",\"servers\":[null]}}")::validate);
+    }
+
+    @Test
+    void applicationsThatAreOnAreChecked() {
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                config(REQUIRED + ",\"applications\":{\"enabled\":true}}")::validate);
+        assertEquals("applications.apply_channel_id must be a channel id, digits only, is null",
+                refused.getMessage());
+    }
+
+    @Test
+    void switchingApplicationsNeedsARestart() {
+        DiscordConfig on = config(REQUIRED + ",\"applications\":" + APPLICATIONS + "}");
+        DiscordConfig off = config(REQUIRED + ",\"applications\":{\"enabled\":false}}");
+        DiscordConfig missing = config(REQUIRED + "}");
+        List<String> key = Collections.singletonList("applications.enabled");
+        assertEquals(key, off.needRestart(on));
+        assertEquals(key, on.needRestart(off));
+        // A file from before the feature has no object at all, which is the same as off
+        assertEquals(key, missing.needRestart(on));
+        assertEquals(key, on.needRestart(missing));
+        assertEquals(Collections.emptyList(), missing.needRestart(off));
+        assertEquals(Collections.emptyList(), off.needRestart(missing));
+        assertEquals(Collections.emptyList(), on.needRestart(on));
+    }
+
+    @Test
+    void aChangedApplicationsChannelNeedsARestart() {
+        DiscordConfig on = config(REQUIRED + ",\"applications\":" + APPLICATIONS + "}");
+        assertEquals(Collections.singletonList("applications.apply_channel_id"), on.needRestart(config(REQUIRED
+                + ",\"applications\":" + APPLICATIONS.replace("555555555555555555", "999999999999999999") + "}")));
+        assertEquals(Collections.singletonList("applications.results_channel_id"), on.needRestart(config(REQUIRED
+                + ",\"applications\":" + APPLICATIONS.replace("666666666666666666", "999999999999999999") + "}")));
+        assertEquals(Collections.singletonList("applications.staff_channel_id"), on.needRestart(config(REQUIRED
+                + ",\"applications\":" + APPLICATIONS.replace("777777777777777777", "999999999999999999") + "}")));
+    }
+
+    @Test
+    void everyChangedApplicationsChannelIsNamedInTheFilesOrder() {
+        DiscordConfig on = config(REQUIRED + ",\"applications\":" + APPLICATIONS + "}");
+        DiscordConfig loaded = config(REQUIRED + ",\"applications\":" + APPLICATIONS
+                .replace("555555555555555555", "111111111111111111")
+                .replace("666666666666666666", "222222222222222222")
+                .replace("777777777777777777", "333333333333333333") + "}");
+        assertEquals(Arrays.asList("applications.apply_channel_id", "applications.results_channel_id",
+                "applications.staff_channel_id"), on.needRestart(loaded));
+    }
+
+    @Test
+    void channelsOfApplicationsThatAreOffNeedNoRestart() {
+        DiscordConfig off = config(REQUIRED + ",\"applications\":{\"enabled\":false,"
+                + "\"apply_channel_id\":\"555555555555555555\"}}");
+        DiscordConfig loaded = config(REQUIRED + ",\"applications\":{\"enabled\":false,"
+                + "\"apply_channel_id\":\"999999999999999999\"}}");
+        assertEquals(Collections.emptyList(), off.needRestart(loaded));
+    }
+
+    @Test
+    void theRestOfApplicationsFollowsAReload() {
+        DiscordConfig on = config(REQUIRED + ",\"applications\":" + APPLICATIONS + "}");
+        DiscordConfig loaded = config(REQUIRED + ",\"applications\":" + APPLICATIONS
+                .replace("\"servers\"", "\"text\":[\"Apply here.\"],\"promote_command\":\"rank $args\",\"servers\"")
+                .replace("All the Mods 5", "ATM 5") + "}");
+        assertDoesNotThrow(loaded::validate);
+        assertEquals(Collections.emptyList(), on.needRestart(loaded));
+    }
 }
