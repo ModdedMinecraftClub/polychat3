@@ -6,6 +6,7 @@ import java.util.Collections;
 import org.java_websocket.client.WebSocketClient;
 import org.java_websocket.drafts.Draft;
 import org.java_websocket.drafts.Draft_6455;
+import org.java_websocket.enums.CloseHandshakeType;
 import org.java_websocket.exceptions.WebsocketNotConnectedException;
 import org.java_websocket.handshake.ServerHandshake;
 
@@ -23,6 +24,9 @@ public final class JavaWebSocketTransport implements Transport {
     private static final Draft Draft_6455 = new Draft_6455(Collections.emptyList(),
             Collections.singletonList(new org.java_websocket.protocols.Protocol("")),
             Protocol.MAX_FRAME_BYTES);
+    // Read here so the class loads now, on the thread that builds the transport. Java-WebSocket first uses it on its
+    // write thread after interrupting it, and on Forge 1.18.2 a class load on an interrupted thread closes the mod's jar
+    private static final CloseHandshakeType LOADED_EARLY = CloseHandshakeType.NONE;
     private final URI uri;
     // Set once, before the session starts
     private ClientSession session;
