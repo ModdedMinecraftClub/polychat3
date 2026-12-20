@@ -63,6 +63,8 @@ tasks.named('shadowJar') {
             'club.moddedminecraft.polychat3.internal.slfj4'
     archiveBaseName = 'polychat3-client'
     archiveClassifier = ''
+    // The jar has no META-INF/versions, and Forge 1.18.2 crashes on a manifest that says it does
+    addMultiReleaseAttribute = false
 }
 
 tasks.named('build') {
