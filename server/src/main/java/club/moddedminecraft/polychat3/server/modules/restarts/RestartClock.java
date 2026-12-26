@@ -1,5 +1,6 @@
 package club.moddedminecraft.polychat3.server.modules.restarts;
 
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -22,8 +23,8 @@ final class RestartClock {
         STOP
     }
 
-    /** Seconds the server runs between two restarts. */
-    private final long period;
+    /** Says how long the server runs until its next restart. */
+    private final RestartSchedule schedule;
     /** Seconds before a restart at which players are told, largest first. */
     private final List<Integer> marks;
     /** True while the last state heard is started, so false while the server is offline or unresponsive. */
@@ -34,41 +35,44 @@ final class RestartClock {
     private int next;
 
     /**
-     * @param period seconds the server runs between two restarts.
+     * @param schedule when the server is restarted.
      * @param warnings seconds before a restart at which players are told, in any order.
      */
-    RestartClock(long period, List<Integer> warnings) {
-        this.period = period;
+    RestartClock(RestartSchedule schedule, List<Integer> warnings) {
+        this.schedule = schedule;
         this.marks = new ArrayList<>(warnings);
         this.marks.sort(Collections.reverseOrder());
     }
 
     /**
-     * Says whether a clock made from this period and these warnings would count exactly as this one does. A reload
+     * Says whether a clock made from this schedule and these warnings would count exactly as this one does. A reload
      * of the config keeps such a clock, and with it the time the server has already run, and only makes a new one
      * for a server whose schedule changed.
      *
-     * @param period seconds the server runs between two restarts.
+     * @param schedule when the server is restarted.
      * @param warnings seconds before a restart at which players are told, in any order.
      */
-    boolean sameSchedule(long period, List<Integer> warnings) {
+    boolean sameSchedule(RestartSchedule schedule, List<Integer> warnings) {
         List<Integer> sorted = new ArrayList<>(warnings);
         sorted.sort(Collections.reverseOrder());
-        return this.period == period && marks.equals(sorted);
+        return this.schedule.sameTimes(schedule) && marks.equals(sorted);
     }
 
     /**
      * Takes in a state the server reported, or one the hub gave it.
      *
-     * Started gives a server without a clock a new one, a whole period long. A server that is started again after
+     * Started gives a server without a clock a new one, that ends at the next restart its schedule gives. A server that is started again after
      * offline or unresponsive keeps its clock, since it never stopped, but gets at least its longest warning, so
      * its players are never stopped without a countdown. Offline and unresponsive keep the clock. Every other
      * state means the server stopped or is starting, and ends the clock.
+     *
+     * @param now the time on the hub's own clock, in whole seconds, as every other method takes it.
+     * @param date the date and time at that same moment, for a schedule with times of day.
      */
-    void status(ServerState state, long now) {
+    void status(ServerState state, long now, ZonedDateTime date) {
         if (state == ServerState.STARTED) {
             if (deadline == null) {
-                deadline = now + period;
+                deadline = now + schedule.secondsToRun(date, longestWarning());
                 next = 0;
             } else if (!up) {
                 // It never stopped, so the clock stays, but its players get a whole countdown

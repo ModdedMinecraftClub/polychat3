@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalTime;
+import java.util.Arrays;
+
 import org.junit.jupiter.api.Test;
 
 import com.google.gson.Gson;
@@ -92,5 +95,37 @@ class RestartScheduleTest {
         assertTrue(refusal("{\"id\":\"a5\",\"every_hours\":Infinity}").contains("every_hours for a5"));
         // Too large for a double, so Gson reads it as Infinity
         assertTrue(refusal("{\"id\":\"a5\",\"every_hours\":1e999}").contains("every_hours for a5"));
+    }
+
+    @Test
+    void timesOfDayReplaceTheHours() {
+        RestartSchedule schedule = schedule("{\"id\":\"gtnh\",\"at\":[\"02:00\",\"18:30\"]}");
+        assertDoesNotThrow(schedule::validate);
+        assertTrue(schedule.hasTimes());
+        assertEquals(Arrays.asList(LocalTime.of(2, 0), LocalTime.of(18, 30)), schedule.getTimes());
+    }
+
+    @Test
+    void hoursAndTimesTogetherAreRefused() {
+        assertTrue(refusal("{\"id\":\"a5\",\"every_hours\":4,\"at\":[\"02:00\"]}").contains("a5 has both"));
+    }
+
+    @Test
+    void aTextThatIsNotATimeIsRefused() {
+        for (String text : Arrays.asList("2am", "2:00", "25:00", "24:00", "")) {
+            String message = refusal("{\"id\":\"a5\",\"at\":[\"02:00\",\"" + text + "\"]}");
+            assertEquals("at for a5 must hold times such as 02:00, has " + text, message);
+        }
+    }
+
+    @Test
+    void aMissingTimeIsRefused() {
+        // A comma too many reads as null
+        assertTrue(refusal("{\"id\":\"a5\",\"at\":[\"02:00\",]}").contains("at for a5"));
+    }
+
+    @Test
+    void noTimesAtAllIsTheSameAsNoKey() {
+        assertTrue(refusal("{\"id\":\"a5\",\"at\":[]}").contains("every_hours for a5"));
     }
 }

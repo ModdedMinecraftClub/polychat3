@@ -35,8 +35,8 @@ class RestartsModuleClocksTest {
 
     /** The clock a5 has had since it started 1000 seconds ago, made from six hours and these warnings. */
     private static Map<String, RestartClock> running(Integer... warnings) {
-        RestartClock clock = new RestartClock(SIX_HOURS, Arrays.asList(warnings));
-        clock.status(ServerState.STARTED, NOW - 1000);
+        RestartClock clock = new RestartClock(Schedules.every(SIX_HOURS), Arrays.asList(warnings));
+        clock.status(ServerState.STARTED, NOW - 1000, Schedules.NINE);
         Map<String, RestartClock> old = new HashMap<>();
         old.put("a5", clock);
         return old;
@@ -52,7 +52,7 @@ class RestartsModuleClocksTest {
     void anUnchangedScheduleKeepsItsClockAndTheTimeItCounted() {
         Map<String, RestartClock> old = running(300, 60, 10);
         Map<String, RestartClock> clocks = RestartsModule.clocksFor(a5("[10, 300, 60]", 6), old,
-                state("a5", ServerState.STARTED), NOW);
+                state("a5", ServerState.STARTED), NOW, Schedules.NINE);
         assertSame(old.get("a5"), clocks.get("a5"));
         assertEquals(SIX_HOURS - 1000, clocks.get("a5").secondsLeft(NOW));
     }
@@ -62,7 +62,7 @@ class RestartsModuleClocksTest {
     void aChangedPeriodMakesANewClockThatCountsFromNow() {
         Map<String, RestartClock> old = running(300, 60, 10);
         Map<String, RestartClock> clocks = RestartsModule.clocksFor(a5("[300, 60, 10]", 12), old,
-                state("a5", ServerState.STARTED), NOW);
+                state("a5", ServerState.STARTED), NOW, Schedules.NINE);
         assertNotSame(old.get("a5"), clocks.get("a5"));
         assertEquals(TWELVE_HOURS, clocks.get("a5").secondsLeft(NOW));
     }
@@ -71,7 +71,7 @@ class RestartsModuleClocksTest {
     void changedWarningsMakeANewClock() {
         Map<String, RestartClock> old = running(300, 60, 10);
         Map<String, RestartClock> clocks = RestartsModule.clocksFor(a5("[60]", 6), old,
-                state("a5", ServerState.STARTED), NOW);
+                state("a5", ServerState.STARTED), NOW, Schedules.NINE);
         assertNotSame(old.get("a5"), clocks.get("a5"));
         assertEquals(SIX_HOURS, clocks.get("a5").secondsLeft(NOW));
     }
@@ -79,7 +79,7 @@ class RestartsModuleClocksTest {
     @Test
     void aServerNewToTheConfigThatIsRunningStartsCounting() {
         Map<String, RestartClock> clocks = RestartsModule.clocksFor(a5("[300]", 6), Collections.emptyMap(),
-                state("a5", ServerState.STARTED), NOW);
+                state("a5", ServerState.STARTED), NOW, Schedules.NINE);
         assertEquals(SIX_HOURS, clocks.get("a5").secondsLeft(NOW));
     }
 
@@ -87,27 +87,27 @@ class RestartsModuleClocksTest {
     @Test
     void aServerNobodyHeardFromGetsAClockThatWaits() {
         Map<String, RestartClock> clocks = RestartsModule.clocksFor(a5("[300]", 6), Collections.emptyMap(),
-                Collections.emptyMap(), NOW);
+                Collections.emptyMap(), NOW, Schedules.NINE);
         RestartClock clock = clocks.get("a5");
         assertNotNull(clock);
         assertEquals(RestartClock.Action.NOTHING, clock.tick(NOW + SIX_HOURS + 1));
-        clock.status(ServerState.STARTED, NOW + 10);
+        clock.status(ServerState.STARTED, NOW + 10, Schedules.NINE);
         assertEquals(SIX_HOURS, clock.secondsLeft(NOW + 10));
     }
 
     @Test
     void aServerThatIsDownGetsAClockThatWaits() {
         Map<String, RestartClock> clocks = RestartsModule.clocksFor(a5("[300]", 6), Collections.emptyMap(),
-                state("a5", ServerState.STOPPED), NOW);
+                state("a5", ServerState.STOPPED), NOW, Schedules.NINE);
         assertEquals(RestartClock.Action.NOTHING, clocks.get("a5").tick(NOW + SIX_HOURS + 1));
     }
 
     @Test
     void aServerTheConfigNoLongerListsLosesItsClock() {
         Map<String, RestartClock> old = running(300);
-        old.put("t17", new RestartClock(SIX_HOURS, Arrays.asList(300)));
+        old.put("t17", new RestartClock(Schedules.every(SIX_HOURS), Arrays.asList(300)));
         Map<String, RestartClock> clocks = RestartsModule.clocksFor(a5("[300]", 6), old,
-                state("a5", ServerState.STARTED), NOW);
+                state("a5", ServerState.STARTED), NOW, Schedules.NINE);
         assertEquals(new HashSet<>(Arrays.asList("a5")), clocks.keySet());
         assertEquals(2, old.size(), "the clocks in use must be left alone");
     }
@@ -115,7 +115,16 @@ class RestartsModuleClocksTest {
     @Test
     void aConfigThatListsNoServerGivesNoClocks() {
         Map<String, RestartClock> clocks = RestartsModule.clocksFor(config("{\"servers\":[]}"), running(300),
-                state("a5", ServerState.STARTED), NOW);
+                state("a5", ServerState.STARTED), NOW, Schedules.NINE);
         assertEquals(Collections.emptyMap(), clocks);
+    }
+
+    /** A reload that moves a running server from hours to times of day. */
+    @Test
+    void aServerMovedToTimesOfDayCountsToTheNextOne() {
+        RestartsConfig config = config("{\"warnings_s\":[300],\"servers\":[{\"id\":\"a5\",\"at\":[\"10:00\"]}]}");
+        Map<String, RestartClock> clocks = RestartsModule.clocksFor(config, running(300),
+                state("a5", ServerState.STARTED), NOW, Schedules.NINE);
+        assertEquals(3600, clocks.get("a5").secondsLeft(NOW));
     }
 }

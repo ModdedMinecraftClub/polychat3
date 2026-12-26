@@ -16,14 +16,14 @@ class RestartClockTickTest {
 
     /** A clock for a restart every hour, warnings 5 minutes, 1 minute and 10 seconds before, started at 0. */
     private static RestartClock started() {
-        RestartClock clock = new RestartClock(HOUR, Arrays.asList(60, 300, 10));
-        clock.status(ServerState.STARTED, 0);
+        RestartClock clock = new RestartClock(Schedules.every(HOUR), Arrays.asList(60, 300, 10));
+        clock.status(ServerState.STARTED, 0, Schedules.NINE);
         return clock;
     }
 
     @Test
     void nothingIsDueForAServerThatNeverStarted() {
-        RestartClock clock = new RestartClock(HOUR, Arrays.asList(60, 300, 10));
+        RestartClock clock = new RestartClock(Schedules.every(HOUR), Arrays.asList(60, 300, 10));
         assertEquals(Action.NOTHING, clock.tick(0));
         assertEquals(Action.NOTHING, clock.tick(HOUR * 2));
     }
@@ -88,7 +88,7 @@ class RestartClockTickTest {
         // It can't be told and can't be stopped; status gives it a countdown when it is back
         for (ServerState away : Arrays.asList(ServerState.OFFLINE, ServerState.UNRESPONSIVE)) {
             RestartClock clock = started();
-            clock.status(away, 100);
+            clock.status(away, 100, Schedules.NINE);
             assertEquals(Action.NOTHING, clock.tick(HOUR - 300), away.toString());
             assertEquals(Action.NOTHING, clock.tick(HOUR + 10), away.toString());
         }
@@ -97,8 +97,8 @@ class RestartClockTickTest {
     @Test
     void aServerBackAfterItsRestartWasDueGetsAWholeCountdown() {
         RestartClock clock = started();
-        clock.status(ServerState.OFFLINE, 100);
-        clock.status(ServerState.STARTED, HOUR + 20);
+        clock.status(ServerState.OFFLINE, 100, Schedules.NINE);
+        clock.status(ServerState.STARTED, HOUR + 20, Schedules.NINE);
         assertEquals(Action.WARN, clock.tick(HOUR + 20));
         assertEquals(300, clock.secondsLeft(HOUR + 20));
         assertEquals(Action.NOTHING, clock.tick(HOUR + 21));
@@ -112,8 +112,8 @@ class RestartClockTickTest {
         RestartClock clock = started();
         assertEquals(Action.WARN, clock.tick(HOUR - 300));
         assertEquals(Action.WARN, clock.tick(HOUR - 60));
-        clock.status(ServerState.UNRESPONSIVE, HOUR - 50);
-        clock.status(ServerState.STARTED, HOUR - 40);
+        clock.status(ServerState.UNRESPONSIVE, HOUR - 50, Schedules.NINE);
+        clock.status(ServerState.STARTED, HOUR - 40, Schedules.NINE);
         assertEquals(Action.WARN, clock.tick(HOUR - 40));
         assertEquals(300, clock.secondsLeft(HOUR - 40));
     }
@@ -122,7 +122,7 @@ class RestartClockTickTest {
     void nothingIsDueOnceTheServerIsStopping() {
         // Someone stopped it by hand before its time
         RestartClock clock = started();
-        clock.status(ServerState.STOPPING, HOUR - 100);
+        clock.status(ServerState.STOPPING, HOUR - 100, Schedules.NINE);
         assertEquals(Action.NOTHING, clock.tick(HOUR - 60));
         assertEquals(Action.NOTHING, clock.tick(HOUR));
     }
@@ -132,10 +132,10 @@ class RestartClockTickTest {
         RestartClock clock = started();
         assertEquals(Action.WARN, clock.tick(HOUR - 5));
         assertEquals(Action.STOP, clock.tick(HOUR));
-        clock.status(ServerState.STOPPING, HOUR + 1);
-        clock.status(ServerState.STOPPED, HOUR + 5);
-        clock.status(ServerState.STARTING, HOUR + 60);
-        clock.status(ServerState.STARTED, HOUR + 200);
+        clock.status(ServerState.STOPPING, HOUR + 1, Schedules.NINE);
+        clock.status(ServerState.STOPPED, HOUR + 5, Schedules.NINE);
+        clock.status(ServerState.STARTING, HOUR + 60, Schedules.NINE);
+        clock.status(ServerState.STARTED, HOUR + 200, Schedules.NINE);
         assertEquals(Action.NOTHING, clock.tick(HOUR + 201));
         assertEquals(Action.WARN, clock.tick(HOUR + 200 + HOUR - 300));
         assertEquals(Action.WARN, clock.tick(HOUR + 200 + HOUR - 60));
@@ -145,16 +145,16 @@ class RestartClockTickTest {
 
     @Test
     void aClockWithoutWarningsOnlyStops() {
-        RestartClock clock = new RestartClock(HOUR, Collections.emptyList());
-        clock.status(ServerState.STARTED, 0);
+        RestartClock clock = new RestartClock(Schedules.every(HOUR), Collections.emptyList());
+        clock.status(ServerState.STARTED, 0, Schedules.NINE);
         assertEquals(Action.NOTHING, clock.tick(HOUR - 1));
         assertEquals(Action.STOP, clock.tick(HOUR));
     }
 
     @Test
     void aPeriodShorterThanTheLongestWarningWarnsAtOnce() {
-        RestartClock clock = new RestartClock(180, Arrays.asList(300, 60, 10));
-        clock.status(ServerState.STARTED, 0);
+        RestartClock clock = new RestartClock(Schedules.every(180), Arrays.asList(300, 60, 10));
+        clock.status(ServerState.STARTED, 0, Schedules.NINE);
         assertEquals(Action.WARN, clock.tick(0));
         assertEquals(180, clock.secondsLeft(0));
         assertEquals(Action.NOTHING, clock.tick(1));
