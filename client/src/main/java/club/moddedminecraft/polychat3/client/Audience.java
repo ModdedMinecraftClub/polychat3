@@ -3,6 +3,9 @@ package club.moddedminecraft.polychat3.client;
 import java.util.HashSet;
 import java.util.Set;
 
+import club.moddedminecraft.polychat3.core.client.Links;
+
+import computer.heather.goagnostic.api.command.CommandResult;
 import computer.heather.goagnostic.api.util.player.Player;
 
 /**
@@ -30,7 +33,7 @@ final class Audience {
      */
     void showAll(String line) {
         for (Player player : PolychatClient.instance().getServer().getPlayers()) {
-            player.sendMessage(line);
+            send(player, line);
         }
     }
 
@@ -38,8 +41,23 @@ final class Audience {
     void show(String line) {
         for (Player player : PolychatClient.instance().getServer().getPlayers()) {
             if (!silenced.contains(player.getUUID())) {
-                player.sendMessage(line);
+                send(player, line);
             }
         }
+    }
+
+    /**
+     * Sends one player a line. A line with a web address goes through the game's own tellraw command, since
+     * sendMessage can't make it clickable; as plain text if that fails.
+     */
+    private static void send(Player player, String line) {
+        if (Links.in(line)) {
+            CommandResult result = PolychatClient.instance().getServer()
+                    .executeCommand("tellraw " + player.getName() + " " + Links.json(line));
+            if (Boolean.TRUE.equals(result.getSuccess())) {
+                return;
+            }
+        }
+        player.sendMessage(line);
     }
 }
