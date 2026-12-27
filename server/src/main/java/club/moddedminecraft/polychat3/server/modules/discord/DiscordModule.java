@@ -115,7 +115,8 @@ public class DiscordModule implements Module {
         }
         context.onRelayed(this::relayed);
         jda.addEventListener(
-                new DiscordListener(context, this, SERVER_ID, config.getChatChannelId()));
+                new DiscordListener(context, this, SERVER_ID, config.getChatChannelId()),
+                new WhitelistCommand(context, this::isAdmin));
         CommandListUpdateAction commands = chatChannel.getGuild().updateCommands().addCommands(
                 Commands.slash("online", "Show every game server and who is on it"),
                 Commands.slash("tps", "Show how well a game server keeps up")
@@ -126,6 +127,7 @@ public class DiscordModule implements Module {
                         .addOption(OptionType.STRING, "server", "The server's id, for example a5, or all", true)
                         .addOption(OptionType.STRING, "command", "The command you want to run", true),
                 Commands.slash("reload", "Read the bot's config file again"),
+                WhitelistCommand.command(),
                 Commands.slash("mute", "Mute a player on every server")
                         .addOption(OptionType.STRING, "player",
                                 "The player's name if they are online, or their UUID", true),
@@ -196,6 +198,14 @@ public class DiscordModule implements Module {
      */
     List<String> moderatorRoleIds() {
         return config.getModeratorRoleIds();
+    }
+
+    /**
+     * @param member someone in the Discord server, or null when it can't be told who they are there.
+     * @return true if they are an admin, by the config in use. Safe from any thread.
+     */
+    private boolean isAdmin(Member member) {
+        return Admins.isAdmin(adminRoleIds(), DiscordListener.roleIds(member));
     }
 
     /**

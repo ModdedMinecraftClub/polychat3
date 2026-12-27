@@ -129,7 +129,7 @@ public final class ModerationFormats {
      * cut inside a line. Past {@link DiscordFormats#MAX_MESSAGES} the rest is dropped and the last message says how
      * many lines that was.
      */
-    private static List<String> pack(String first, List<String> lines) {
+    static List<String> pack(String first, List<String> lines) {
         // Every message leaves room for the note that says how many were dropped
         int limit = DiscordFormats.MESSAGE_LIMIT - MORE_ROOM;
         List<String> messages = new ArrayList<>();
@@ -158,10 +158,10 @@ public final class ModerationFormats {
     }
 
     /**
-     * Where a ban came from, for the /bans list. Only text made of digits alone, as a Discord user id is, goes into
+     * Where an entry of one of the hub's lists came from, for /bans, /warnings and /whitelist list. Only text made of digits alone, as a Discord user id is, goes into
      * a mention; anything else is never repeated, since a game server sent it.
      */
-    private static String from(String by) {
+    static String from(String by) {
         if (by != null && by.matches("\\d{1,20}")) {
             return "by <@" + by + ">";
         }
@@ -169,7 +169,7 @@ public final class ModerationFormats {
     }
 
     /** Who was told, and that a server that isn't running now catches up by itself. */
-    private static String told(int servers) {
+    static String told(int servers) {
         if (servers == 0) {
             return "No game server is running. Each one is told when it starts.";
         }

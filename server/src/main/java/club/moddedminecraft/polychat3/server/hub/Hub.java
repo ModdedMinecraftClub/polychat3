@@ -79,6 +79,8 @@ public final class Hub {
     private final Mutes mutes;
     /** Who is banned across the network, saved to a file on every change. */
     private final Bans bans;
+    /** Who is on the network's whitelist, saved to a file on every change. */
+    private final Whitelist whitelist;
     /** The commands that enforce the hub's lists, waiting for each game server, which gets them one at a time. */
     private final CommandQueue queue = new CommandQueue();
     /** Every warn given across the network, saved to a file on every change. */
@@ -102,11 +104,12 @@ public final class Hub {
      * @param mutesFile where the mute list is kept; a missing file means nobody is muted.
      * @param bansFile where the ban list is kept; a missing file means nobody was ever banned.
      * @param warnsFile where the warns are kept; a missing file means nobody was ever warned.
+     * @param whitelistFile where the whitelist is kept; a missing file means nobody was ever added.
      * @param commandTimeoutSeconds how long a game server has to answer a {@code runCommand}.
-     * @throws IOException if the mute list, the ban list or the warns can't be read.
+     * @throws IOException if the mute list, the ban list, the warns or the whitelist can't be read.
      */
-    public Hub(String token, Path mutesFile, Path bansFile, Path warnsFile, int commandTimeoutSeconds)
-            throws IOException {
+    public Hub(String token, Path mutesFile, Path bansFile, Path warnsFile, Path whitelistFile,
+            int commandTimeoutSeconds) throws IOException {
         this.token = token.getBytes(StandardCharsets.UTF_8);
         this.mutes = new Mutes(mutesFile);
         mutes.load();
@@ -114,6 +117,8 @@ public final class Hub {
         bans.load();
         this.warns = new Warns(warnsFile);
         warns.load();
+        this.whitelist = new Whitelist(whitelistFile);
+        whitelist.load();
         commands = new CommandBroker(TimeUnit.SECONDS.toNanos(commandTimeoutSeconds));
         thread.scheduleAtFixedRate(logged(this::checkQuiet), QUIET_CHECK_SECONDS, QUIET_CHECK_SECONDS,
                 TimeUnit.SECONDS);
@@ -141,12 +146,12 @@ public final class Hub {
                 case ACTIVE:
                     String id = connection.getHandshake().getServer();
                     // Asked before receive, where any frame brings an unresponsive server back to the state it had.
-                    // Unresponsive doesn't count as started: such a server missed every ban made meanwhile
+                    // Unresponsive doesn't count as started: such a server missed every change made meanwhile
                     boolean wasStarted = roster.started().contains(id);
                     receive(connection, frame);
-                    // A server that wasn't started before this frame and is now gets the whole ban list
+                    // A server that wasn't started before this frame and is now gets both whole lists
                     if (!wasStarted && roster.started().contains(id)) {
-                        replayBans(id);
+                        replayLists(id);
                     }
                     break;
                 case CLOSING:
@@ -392,6 +397,54 @@ public final class Hub {
      */
     public CompletableFuture<List<Ban>> bans() {
         return call(() -> bans.list());
+    }
+
+    /**
+     * Puts players on the whitelist of every game server, for a module, such as Discord's /whitelist add, as in
+     * PROTOCOL.md "Whitelist". Safe from any thread: it only posts to the hub thread.
+     *
+     * @param names the players' Minecraft names.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with the names that were added and the game servers that were told, or
+     *         exceptionally with IllegalArgumentException if one of the names is not a player name; then nobody is
+     *         added.
+     */
+    public CompletableFuture<WhitelistResult> whitelist(List<String> names, String by) {
+        List<String> namesCopy = new ArrayList<>(names);
+        return call(() -> {
+            List<String> added = whitelist.add(namesCopy, by, System.currentTimeMillis() / 1000);
+            LOG.info("{} put {} on the whitelist", by, added);
+            return new WhitelistResult(added, enforceWhitelist(added, false));
+        });
+    }
+
+    /**
+     * Takes players off the whitelist of every game server, for a module, such as Discord's /whitelist remove, as in
+     * PROTOCOL.md "Whitelist". Safe from any thread: it only posts to the hub thread.
+     *
+     * @param names the players' Minecraft names.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with the names that were removed and the game servers that were told, or
+     *         exceptionally with IllegalArgumentException if one of the names is not a player name; then nobody is
+     *         removed.
+     */
+    public CompletableFuture<WhitelistResult> unwhitelist(List<String> names, String by) {
+        List<String> namesCopy = new ArrayList<>(names);
+        return call(() -> {
+            List<String> removed = whitelist.remove(namesCopy, by, System.currentTimeMillis() / 1000);
+            LOG.info("{} took {} off the whitelist", by, removed);
+            return new WhitelistResult(removed, enforceWhitelist(removed, true));
+        });
+    }
+
+    /**
+     * The whitelist, for a module, such as Discord's /whitelist list. Safe from any thread: it only posts to the hub
+     * thread.
+     *
+     * @return completed on the hub thread with every entry, on the list and removed, sorted by name. A copy.
+     */
+    public CompletableFuture<List<WhitelistEntry>> whitelist() {
+        return call(() -> whitelist.list());
     }
 
     /**
@@ -719,6 +772,12 @@ public final class Hub {
         return answers;
     }
 
+    /** Runs the ban list and then the whitelist on one game server that has just reported {@code started}. */
+    private void replayLists(String server) {
+        replayBans(server);
+        replayWhitelist(server);
+    }
+
     /**
      * Runs the whole ban list on one game server, as in PROTOCOL.md "Bans": {@code ban} for every banned player and
      * {@code pardon} for every unbanned one, through that server's queue, so one command at a time. For a server
@@ -732,6 +791,62 @@ public final class Hub {
         LOG.info("Running the ban list on {}: {} entries", server, list.size());
         for (Ban ban : list) {
             queueBan(server, ban);
+        }
+    }
+
+    /**
+     * Queues the command that puts one player on a game server's whitelist, or takes them off it, as in PROTOCOL.md
+     * "Whitelist".
+     *
+     * @param server the game server's id.
+     * @param name the player's Minecraft name.
+     * @param removed true to take them off, false to put them on.
+     * @return completed with the server's answer to that command, or exceptionally when there is none.
+     */
+    private CompletableFuture<C2SCommandResult> queueWhitelist(String server, String name, boolean removed) {
+        List<String> args = Collections.singletonList(name);
+        if (removed) {
+            return queueCommand(server, "whitelistRemove", "whitelist remove $args", args);
+        }
+        return queueCommand(server, "whitelistAdd", "whitelist add $args", args);
+    }
+
+    /**
+     * Queues the commands for players who were just added or removed on every game server that is running now. A
+     * server in any other state gets the whole list when it next reports {@code started}.
+     *
+     * @param names the players' Minecraft names.
+     * @param removed true if they were taken off the whitelist, false if they were put on it.
+     * @return for each server, by server id and sorted: one future for each name, in the order of names, that gets
+     *         that server's answer. Empty when names is empty or no server is running.
+     */
+    private Map<String, List<CompletableFuture<C2SCommandResult>>> enforceWhitelist(List<String> names,
+            boolean removed) {
+        Map<String, List<CompletableFuture<C2SCommandResult>>> answers = new TreeMap<>();
+        if (names.isEmpty()) {
+            return answers;
+        }
+        for (String server : roster.started()) {
+            List<CompletableFuture<C2SCommandResult>> forServer = new ArrayList<>();
+            for (String name : names) {
+                forServer.add(queueWhitelist(server, name, removed));
+            }
+            answers.put(server, forServer);
+        }
+        return answers;
+    }
+
+    /**
+     * Runs the whole whitelist on one game server, as {@link #replayBans} does with the bans. Names the hub doesn't
+     * have, which someone added on that server by hand, are left alone.
+     *
+     * @param server the game server's id.
+     */
+    private void replayWhitelist(String server) {
+        List<WhitelistEntry> list = whitelist.list();
+        LOG.info("Running the whitelist on {}: {} entries", server, list.size());
+        for (WhitelistEntry entry : list) {
+            queueWhitelist(server, entry.getName(), entry.isRemoved());
         }
     }
 
@@ -933,9 +1048,9 @@ public final class Hub {
         // Replaces the client's copy, so it can stop a muted player's chat on its own server
         connection.send(new S2CMuteList(mutes.list()));
         LOG.info("{} ({}) connected from {}", id, handshake.getName(), connection.remoteAddress());
-        // A server that connects already started may have missed any number of bans, also after a reconnect
+        // A server that connects already started may have missed any number of changes, also after a reconnect
         if (handshake.getState() == ServerState.STARTED) {
-            replayBans(id);
+            replayLists(id);
         }
     }
 }

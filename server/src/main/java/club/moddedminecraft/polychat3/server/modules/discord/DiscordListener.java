@@ -360,7 +360,7 @@ final class DiscordListener extends ListenerAdapter {
      *
      * @return null, always: exceptionally wants a value to carry on with, and these chains carry none.
      */
-    private static Void failed(SlashCommandInteractionEvent event, Throwable error) {
+    static Void failed(SlashCommandInteractionEvent event, Throwable error) {
         LOG.error("Couldn't answer /{} from {}", event.getName(), event.getUser().getName(), error);
         answerHidden(event, "Something went wrong, see the hub log.");
         return null;

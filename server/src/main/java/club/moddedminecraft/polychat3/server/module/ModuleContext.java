@@ -16,6 +16,8 @@ import club.moddedminecraft.polychat3.core.payloads.s2c.S2CSystemMessage;
 import club.moddedminecraft.polychat3.server.hub.Ban;
 import club.moddedminecraft.polychat3.server.hub.BanResult;
 import club.moddedminecraft.polychat3.server.hub.Hub;
+import club.moddedminecraft.polychat3.server.hub.WhitelistEntry;
+import club.moddedminecraft.polychat3.server.hub.WhitelistResult;
 import club.moddedminecraft.polychat3.server.hub.Warn;
 
 /**
@@ -151,6 +153,44 @@ public final class ModuleContext {
      */
     public CompletableFuture<List<Ban>> bans() {
         return hub.bans();
+    }
+
+    /**
+     * Puts players on the whitelist of every game server.
+     *
+     * @param names the players' Minecraft names.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with the names that were added and each running game server's answers, or
+     *         exceptionally with IllegalArgumentException if one of the names is not a player name; then nobody is
+     *         added.
+     * @see Hub#whitelist(List, String)
+     */
+    public CompletableFuture<WhitelistResult> whitelist(List<String> names, String by) {
+        return hub.whitelist(names, by);
+    }
+
+    /**
+     * Takes players off the whitelist of every game server.
+     *
+     * @param names the players' Minecraft names.
+     * @param by who did it, for example a Discord user id.
+     * @return completed on the hub thread with the names that were removed and each running game server's answers,
+     *         or exceptionally with IllegalArgumentException if one of the names is not a player name; then nobody
+     *         is removed.
+     * @see Hub#unwhitelist
+     */
+    public CompletableFuture<WhitelistResult> unwhitelist(List<String> names, String by) {
+        return hub.unwhitelist(names, by);
+    }
+
+    /**
+     * The whitelist, such as for Discord's /whitelist list.
+     *
+     * @return completed on the hub thread with every entry, on the list and removed, sorted by name. A copy.
+     * @see Hub#whitelist()
+     */
+    public CompletableFuture<List<WhitelistEntry>> whitelist() {
+        return hub.whitelist();
     }
 
     /**

@@ -39,7 +39,8 @@ class HubWarnTest {
     private final RecordingServer server = new RecordingServer();
 
     private Hub hub() throws Exception {
-        return new Hub("token", dir.resolve("mutes.json"), dir.resolve("bans.json"), dir.resolve("warns.json"), 10);
+        return new Hub("token", dir.resolve("mutes.json"), dir.resolve("bans.json"), dir.resolve("warns.json"),
+                dir.resolve("whitelist.json"), 10);
     }
 
     /** Connects the game server in a state and has it report Steve as its only player. */

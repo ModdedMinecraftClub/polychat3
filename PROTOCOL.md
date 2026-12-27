@@ -239,6 +239,22 @@ and otherwise ignores a `serverStatus` with one.
 - Nothing about a ban is sent to the mod itself: the game refuses a banned
   player at login.
 
+## Whitelist
+
+- The hub owns one whitelist for the whole network, keyed by Minecraft name, and
+  keeps it across restarts. A name follows the rules in "Bans". Staff change the
+  list through a hub module such as Discord.
+- Game servers enforce it with the game's own whitelist. On every change the hub
+  sends every server whose state is `started` a `runCommand` named
+  `whitelistAdd` (default `whitelist add $args`) or `whitelistRemove` (default
+  `whitelist remove $args`), `args` the name, one for each player.
+- When a server reports `started`, the hub runs the whole list on it after the
+  ban list, in the same cases and also one command at a time:
+  `whitelistRemove` for every player who was taken off. A command that fails
+  because the player already is, or is not, on the game's list is expected.
+- The hub never turns a server's whitelist on or off, and never touches a name
+  that was only added on the server itself.
+
 ## Warns
 
 - The hub keeps every warn across restarts. Staff warn in game (c2s `warn`) or

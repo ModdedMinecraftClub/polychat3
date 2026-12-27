@@ -17,7 +17,8 @@ class HubCallTest {
     Path dir;
 
     private Hub hub() throws Exception {
-        return new Hub("token", dir.resolve("mutes.json"), dir.resolve("bans.json"), dir.resolve("warns.json"), 10);
+        return new Hub("token", dir.resolve("mutes.json"), dir.resolve("bans.json"), dir.resolve("warns.json"),
+                dir.resolve("whitelist.json"), 10);
     }
 
     @Test
