@@ -1,21 +1,23 @@
 package club.moddedminecraft.polychat3.server.hub;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import club.moddedminecraft.polychat3.core.payloads.c2s.C2SCommandResult;
 
 /**
- * The ban and pardon commands waiting for each game server, as in PROTOCOL.md "Bans". A server gets them one at a
- * time, the next when the one before has its answer: a game may look a name up on the internet before it answers,
- * and a list replayed all at once would stall it. Also keeps them in order, so an unban made during a replay runs
- * after the replayed ban. Sends nothing itself: the caller sends what this class hands it. Only used on the hub
- * thread.
+ * The commands waiting for each game server that enforce a list the hub keeps, such as the bans in PROTOCOL.md
+ * "Bans". A server gets them one at a time, the next when the one before has its answer: a game may look a name up
+ * on the internet before it answers, and a list replayed all at once would stall it. Also keeps them in order, so
+ * an unban made during a replay runs after the replayed ban. Sends nothing itself: the caller sends what this class
+ * hands it. Only used on the hub thread.
  */
-final class BanQueue {
+final class CommandQueue {
     /**
      * By server id: the commands for that server, oldest first. The first one has been sent and waits for its
      * answer; the others wait for their turn.
@@ -55,17 +57,23 @@ final class BanQueue {
         return queue.peekFirst();
     }
 
-    /** One command for one game server: the entry to enforce there, and where the server's answer goes. */
+    /** One command for one game server, as {@link Hub#runCommand} takes it, and where the server's answer goes. */
     static final class Waiting {
-        final Ban ban;
+        final String name;
+        final String defaultCommand;
+        final List<String> args;
         final CompletableFuture<C2SCommandResult> result;
 
         /**
-         * @param ban the entry: a ban to run {@code ban} for, or a pardoned one to run {@code pardon} for.
+         * @param name the command's name, such as {@code ban}, which the server may map to its own command.
+         * @param defaultCommand the console command to run if the server has no mapping for name.
+         * @param args joined with spaces in place of $args.
          * @param result completed with the server's answer, or exceptionally when there is none.
          */
-        Waiting(Ban ban, CompletableFuture<C2SCommandResult> result) {
-            this.ban = ban;
+        Waiting(String name, String defaultCommand, List<String> args, CompletableFuture<C2SCommandResult> result) {
+            this.name = name;
+            this.defaultCommand = defaultCommand;
+            this.args = new ArrayList<>(args);
             this.result = result;
         }
     }

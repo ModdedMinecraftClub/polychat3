@@ -79,8 +79,8 @@ public final class Hub {
     private final Mutes mutes;
     /** Who is banned across the network, saved to a file on every change. */
     private final Bans bans;
-    /** The ban and pardon commands waiting for each game server, which gets them one at a time. */
-    private final BanQueue banQueue = new BanQueue();
+    /** The commands that enforce the hub's lists, waiting for each game server, which gets them one at a time. */
+    private final CommandQueue queue = new CommandQueue();
     /** Every warn given across the network, saved to a file on every change. */
     private final Warns warns;
     /** The commands sent to game servers with {@code runCommand} that have no answer yet. */
@@ -649,27 +649,17 @@ public final class Hub {
     }
 
     /**
-     * Sends a game server the command that enforces one entry of the ban list: {@code ban} with the name and the
-     * reason, or {@code pardon} with the name for a pardoned entry, as in PROTOCOL.md "Bans". When the server has
-     * answered, or there is no answer, passes that on to whoever waits for it and sends the server its next
-     * command from the queue, if one waits.
+     * Sends a game server the first command in its queue. When the server has answered, or there is no answer, passes
+     * that on to whoever waits for it and sends the server its next command from the queue, if one waits.
      *
      * @param server the game server's id.
      * @param command the first command in that server's queue.
      */
-    private void sendBan(String server, BanQueue.Waiting command) {
-        Ban ban = command.ban;
-        CompletableFuture<C2SCommandResult> sent;
-        if (ban.isPardoned()) {
-            sent = runCommand(server, "pardon", "pardon $args", Collections.singletonList(ban.getName()));
-        } else {
-            sent = runCommand(server, "ban", "ban $args",
-                    Arrays.asList(ban.getName(), ban.getReason()));
-        }
-        sent.whenComplete((answer, error) -> {
-            BanQueue.Waiting next = banQueue.done(server);
+    private void sendQueued(String server, CommandQueue.Waiting command) {
+        runCommand(server, command.name, command.defaultCommand, command.args).whenComplete((answer, error) -> {
+            CommandQueue.Waiting next = queue.done(server);
             if (next != null) {
-                sendBan(server, next);
+                sendQueued(server, next);
             }
             if (error != null) {
                 command.result.completeExceptionally(error);
@@ -680,20 +670,37 @@ public final class Hub {
     }
 
     /**
-     * Puts the command that enforces one entry of the ban list in a game server's queue, and sends it at once when
-     * nothing else is on its way to that server.
+     * Puts a command in a game server's queue, and sends it at once when nothing else is on its way to that server.
+     *
+     * @param server the game server's id.
+     * @param name the command's name, which the server may map to its own command.
+     * @param defaultCommand the console command to run if the server has no mapping for name.
+     * @param args joined with spaces in place of $args.
+     * @return completed with the server's answer to that command, or exceptionally when there is none.
+     */
+    private CompletableFuture<C2SCommandResult> queueCommand(String server, String name, String defaultCommand,
+            List<String> args) {
+        CompletableFuture<C2SCommandResult> answer = new CompletableFuture<>();
+        CommandQueue.Waiting command = new CommandQueue.Waiting(name, defaultCommand, args, answer);
+        if (queue.add(server, command)) {
+            sendQueued(server, command);
+        }
+        return answer;
+    }
+
+    /**
+     * Queues the command that enforces one entry of the ban list on a game server: {@code ban} with the name and the
+     * reason, or {@code pardon} with the name for a pardoned entry, as in PROTOCOL.md "Bans".
      *
      * @param server the game server's id.
      * @param ban the entry: a ban, or a pardoned one.
      * @return completed with the server's answer to that command, or exceptionally when there is none.
      */
     private CompletableFuture<C2SCommandResult> queueBan(String server, Ban ban) {
-        CompletableFuture<C2SCommandResult> answer = new CompletableFuture<>();
-        BanQueue.Waiting command = new BanQueue.Waiting(ban, answer);
-        if (banQueue.add(server, command)) {
-            sendBan(server, command);
+        if (ban.isPardoned()) {
+            return queueCommand(server, "pardon", "pardon $args", Collections.singletonList(ban.getName()));
         }
-        return answer;
+        return queueCommand(server, "ban", "ban $args", Arrays.asList(ban.getName(), ban.getReason()));
     }
 
     /**

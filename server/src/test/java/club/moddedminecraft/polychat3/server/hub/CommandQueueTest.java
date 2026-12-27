@@ -5,16 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
 
 import org.junit.jupiter.api.Test;
 
 /** One command at a time for each game server, in the order they were added. */
-class BanQueueTest {
-    private final BanQueue queue = new BanQueue();
+class CommandQueueTest {
+    private final CommandQueue queue = new CommandQueue();
 
-    private static BanQueue.Waiting command(String name) {
-        return new BanQueue.Waiting(new Ban(name, null, "griefing", "console", 1, false),
+    private static CommandQueue.Waiting command(String name) {
+        return new CommandQueue.Waiting("pardon", "pardon $args", Collections.singletonList(name),
                 new CompletableFuture<>());
     }
 
@@ -32,8 +33,8 @@ class BanQueueTest {
 
     @Test
     void doneHandsOverTheNextInTheOrderTheyWereAdded() {
-        BanQueue.Waiting alex = command("Alex");
-        BanQueue.Waiting zed = command("Zed");
+        CommandQueue.Waiting alex = command("Alex");
+        CommandQueue.Waiting zed = command("Zed");
         queue.add("a5", command("Steve"));
         queue.add("a5", alex);
         queue.add("a5", zed);
@@ -44,7 +45,7 @@ class BanQueueTest {
 
     @Test
     void theNextCommandStaysAtTheFrontUntilItIsDoneToo() {
-        BanQueue.Waiting alex = command("Alex");
+        CommandQueue.Waiting alex = command("Alex");
         queue.add("a5", command("Steve"));
         queue.add("a5", alex);
         assertSame(alex, queue.done("a5"));
@@ -60,7 +61,7 @@ class BanQueueTest {
 
     @Test
     void everyServerHasItsOwnQueue() {
-        BanQueue.Waiting alex = command("Alex");
+        CommandQueue.Waiting alex = command("Alex");
         queue.add("a5", command("Steve"));
         assertTrue(queue.add("gtnh", command("Steve")), "nothing is on its way to gtnh");
         queue.add("a5", alex);
