@@ -46,6 +46,11 @@ public final class Applications extends ListenerAdapter {
     private static final Logger LOG = LoggerFactory.getLogger(Applications.class);
     /** The name of the promote command, under which a game server's own config can replace it. */
     private static final String PROMOTE = "promote";
+    /**
+     * Set as the text of a staff post at every edit. Posts were plain text before they were embeds, and an edit
+     * would leave that old text standing above the embed.
+     */
+    private static final String NO_CONTENT = "";
 
     /** The channel that holds the message with the Apply button. */
     private final TextChannel applyChannel;
@@ -87,11 +92,11 @@ public final class Applications extends ListenerAdapter {
         resultsChannel = channel(jda, "results_channel_id", config.getResultsChannelId());
         staffChannel = channel(jda, "staff_channel_id", config.getStaffChannelId());
         // The staff post carries the applicant's screenshot, and what goes wrong later is posted as a reply to it,
-        // which Discord only allows with Read Message History
+        // which Discord only allows with Read Message History. Without Embed Links the post would show nothing
         if (!staffChannel.getGuild().getSelfMember().hasPermission(staffChannel, Permission.MESSAGE_ATTACH_FILES,
-                Permission.MESSAGE_HISTORY)) {
-            throw new IllegalArgumentException(
-                    "the bot needs Attach Files and Read Message History in #" + staffChannel.getName());
+                Permission.MESSAGE_EMBED_LINKS, Permission.MESSAGE_HISTORY)) {
+            throw new IllegalArgumentException("the bot needs Attach Files, Embed Links and Read Message History in #"
+                    + staffChannel.getName());
         }
         // An approved applicant gets their server's role
         if (!staffChannel.getGuild().getSelfMember().hasPermission(Permission.MANAGE_ROLES)) {
@@ -129,6 +134,32 @@ public final class Applications extends ListenerAdapter {
         config = loaded;
         if (newText) {
             updateApplyMessage(ApplicationFormats.applyMessage(loaded.getText()));
+        }
+    }
+
+    /**
+     * Moves the message with the Apply button back to the bottom of its channel when something was posted under it.
+     * Discord can't move a message, so a new one is posted and then the old one is deleted; in that order, so the
+     * channel is never without the button. Run by a timer on the hub thread; returns at once.
+     */
+    public void keepApplyMessageLast() {
+        String old = store.getApplyMessage();
+        if (old != null && applyChannel.getLatestMessageId().equals(old)) {
+            return;
+        }
+        try {
+            applyChannel.sendMessage(ApplicationFormats.applyMessage(config.getText())).queue(posted -> {
+                store.setApplyMessage(posted.getId());
+                if (old != null) {
+                    applyChannel.deleteMessageById(old).queue(null,
+                            failure -> LOG.warn("Can't delete the old Apply message in #{}: {}",
+                                    applyChannel.getName(), failure.toString()));
+                }
+            }, failure -> LOG.warn("Can't move the Apply message in #{}: {}", applyChannel.getName(),
+                    failure.toString()));
+        } catch (RuntimeException e) {
+            // JDA refuses at once when the bot has lost a permission in the channel
+            LOG.warn("Can't move the Apply message in #{}: {}", applyChannel.getName(), e.toString());
         }
     }
 
@@ -245,8 +276,8 @@ public final class Applications extends ListenerAdapter {
         }
         int number = application.getNumber();
         try {
-            // It names the applicant with <@id>; the bot's messages ping nobody unless they say so
-            staffChannel.sendMessage(ApplicationFormats.staffPost(application, server.getName()))
+            // It names the applicant with <@id>, which pings nobody inside an embed
+            staffChannel.sendMessageEmbeds(ApplicationFormats.staffEmbed(application, server.getName()))
                     .addFiles(FileUpload.fromData(screenshot, fileName))
                     .setComponents(ApplicationFormats.staffButtons(number))
                     .queue(posted -> {
@@ -300,7 +331,8 @@ public final class Applications extends ListenerAdapter {
                 approved.getServer());
         // The promote command goes out only once this edit is through, whether it worked or not: the game
         // server's answer edits the same post, and two edits under way at once could land in either order
-        event.editMessage(ApplicationFormats.staffPost(approved, server.getName()))
+        event.editMessageEmbeds(ApplicationFormats.staffEmbed(approved, server.getName()))
+                .setContent(NO_CONTENT)
                 .setComponents(Collections.emptyList())
                 .queue(done -> promote(approved), failure -> {
                     LOG.warn("Can't edit the staff post of application {}: {}", number, failure.toString());
@@ -349,7 +381,8 @@ public final class Applications extends ListenerAdapter {
                 rejected.getServer());
         String serverName = serverName(rejected.getServer());
         // The form came from the button under the staff post, so this edits that post
-        event.editMessage(ApplicationFormats.staffPost(rejected, serverName))
+        event.editMessageEmbeds(ApplicationFormats.staffEmbed(rejected, serverName))
+                .setContent(NO_CONTENT)
                 .setComponents(Collections.emptyList()).queue();
         tell(rejected, serverName);
     }
@@ -436,8 +469,9 @@ public final class Applications extends ListenerAdapter {
             return;
         }
         try {
-            staffChannel.editMessageById(application.getStaffMessage(),
-                    ApplicationFormats.staffPost(application, serverName(application.getServer())))
+            staffChannel.editMessageEmbedsById(application.getStaffMessage(),
+                    ApplicationFormats.staffEmbed(application, serverName(application.getServer())))
+                    .setContent(NO_CONTENT)
                     .queue(null, failure -> LOG.warn("Can't edit the staff post of application {}: {}",
                             application.getNumber(), failure.toString()));
         } catch (RuntimeException e) {

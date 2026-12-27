@@ -15,6 +15,15 @@ public class InfoServer {
     private String pack_version;
     private String note;
 
+    /** For Gson, which fills the fields in from the config. */
+    InfoServer() {
+    }
+
+    /** An entry for a server the config doesn't list: only its id, so everything shown is what it reports itself. */
+    InfoServer(String id) {
+        this.id = id;
+    }
+
     /** The server's id, the one it connects to the hub with, for example a5. */
     public String getId() {
         return id;

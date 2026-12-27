@@ -12,9 +12,7 @@ import java.util.Locale;
 
 import org.junit.jupiter.api.Test;
 
-import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.ServerState;
-import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.server.module.ReloadResult;
 
 /** The exact lines the bot posts, and that text from the game can't turn into Discord formatting. */
@@ -70,67 +68,6 @@ class DiscordFormatsTest {
 
     private static String status(ServerState state) {
         return DiscordFormats.status("a5", "All the Mods 5", state);
-    }
-
-    @Test
-    void onlineWithNoServers() {
-        assertEquals("No game server has connected yet.", DiscordFormats.online(Collections.emptyList()));
-    }
-
-    @Test
-    void onlineListsEachServerOnItsOwnLine() {
-        List<S2CServerEntry> servers = Arrays.asList(
-                entry("a5", "All the Mods 5", "a5.example.com", 20, ServerState.STARTED, "Steve", "Alex"),
-                entry("gt", "GregTech", "", 10, ServerState.STARTED),
-                entry("sb", "Skyblock", "", 10, ServerState.OFFLINE));
-
-        assertEquals("`[A5]` All the Mods 5: started, 2/20 players (Steve, Alex), a5.example.com\n"
-                + "`[GT]` GregTech: started, 0/10 players\n"
-                + "`[SB]` Skyblock: offline", DiscordFormats.online(servers));
-    }
-
-    @Test
-    void onlineShowsAPlayerCountOnlyWhileTheServerRuns() {
-        assertEquals("`[A5]` Pack: starting, 0/20 players", online(ServerState.STARTING));
-        assertEquals("`[A5]` Pack: stopping, 0/20 players", online(ServerState.STOPPING));
-        assertEquals("`[A5]` Pack: unresponsive, 0/20 players", online(ServerState.UNRESPONSIVE));
-        assertEquals("`[A5]` Pack: stopped", online(ServerState.STOPPED));
-        assertEquals("`[A5]` Pack: crashed", online(ServerState.CRASHED));
-        assertEquals("`[A5]` Pack: offline", online(ServerState.OFFLINE));
-    }
-
-    @Test
-    void onlineEscapesNamesFromTheGame() {
-        List<S2CServerEntry> servers = Collections
-                .singletonList(entry("a5", "*New* pack", "", 20, ServerState.STARTED, "_Steve_"));
-
-        assertEquals("`[A5]` \\*New\\* pack: started, 1/20 players (\\_Steve\\_)", DiscordFormats.online(servers));
-    }
-
-    @Test
-    void onlineNeverPassesDiscordsLimit() {
-        List<S2CServerEntry> servers = new ArrayList<>();
-        for (int i = 0; i < 100; i++) {
-            servers.add(entry("s" + i, "A server with quite a long name " + i, "", 20, ServerState.STARTED, "Steve"));
-        }
-
-        String text = DiscordFormats.online(servers);
-
-        assertEquals(DiscordFormats.MESSAGE_LIMIT, text.length());
-        assertTrue(text.endsWith("…"));
-    }
-
-    private static String online(ServerState state) {
-        return DiscordFormats.online(Collections.singletonList(entry("a5", "Pack", "", 20, state)));
-    }
-
-    private static S2CServerEntry entry(String id, String name, String address, int maxPlayers, ServerState state,
-            String... players) {
-        List<PlayerInfo> infos = new ArrayList<>();
-        for (String player : players) {
-            infos.add(new PlayerInfo(player, "ec561538-f3fd-461d-aff5-086b22154bce"));
-        }
-        return new S2CServerEntry(id, name, "white", address, maxPlayers, "", "", state, infos);
     }
 
     @Test

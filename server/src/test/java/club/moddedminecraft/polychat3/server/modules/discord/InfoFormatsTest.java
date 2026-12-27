@@ -25,6 +25,7 @@ import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.components.buttons.ButtonStyle;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 
 /** What the info message says for a given config. */
@@ -533,5 +534,97 @@ class InfoFormatsTest {
         MessageCreateData message = textOnly(Collections.singletonList("@everyone read the rules"));
         assertEquals("@everyone read the rules", message.getContent());
         assertTrue(message.getAllowedMentions().isEmpty());
+    }
+
+    @Test
+    void onlineShowsEveryServerInAnEmbedWithItsId() {
+        MessageEmbed online = InfoFormats.online(Arrays.asList(entry("a5", ServerState.STARTED, "Steve", "_Alex_"),
+                entry("sb", ServerState.OFFLINE)));
+
+        assertEquals("Servers" + InfoFormats.SEP + "2 players online", online.getTitle());
+        assertEquals("`[A5]` **Name of a5**\n"
+                + InfoFormats.GREEN + " online" + InfoFormats.SEP + "2/40 players" + InfoFormats.SEP
+                + "`a5.example.com`\n"
+                + "Steve, \\_Alex\\_\n"
+                + "\n"
+                + "`[SB]` **Name of sb**\n"
+                + InfoFormats.RED + " offline" + InfoFormats.SEP + "`sb.example.com`", online.getDescription());
+    }
+
+    @Test
+    void onlineWithNoServerSaysSo() {
+        MessageEmbed online = InfoFormats.online(Collections.emptyList());
+        assertEquals("Servers", online.getTitle());
+        assertEquals("No game server has connected yet.", online.getDescription());
+    }
+
+    @Test
+    void onlinePutsRunningServersFirstAndKeepsTheHubsOrderOtherwise() {
+        String text = InfoFormats.online(Arrays.asList(entry("a", ServerState.OFFLINE),
+                entry("b", ServerState.STARTED), entry("c", ServerState.CRASHED),
+                entry("d", ServerState.UNRESPONSIVE))).getDescription();
+
+        assertTrue(text.indexOf("`[B]`") < text.indexOf("`[D]`"));
+        assertTrue(text.indexOf("`[D]`") < text.indexOf("`[A]`"));
+        assertTrue(text.indexOf("`[A]`") < text.indexOf("`[C]`"));
+    }
+
+    @Test
+    void onlineCountsThePlayersOfRunningServersOnly() {
+        assertEquals("Servers" + InfoFormats.SEP + "3 players online",
+                InfoFormats.online(Arrays.asList(entry("a", ServerState.STARTED, "Steve", "Alex"),
+                        entry("b", ServerState.STARTED, "Sam"), entry("c", ServerState.OFFLINE, "Gone"))).getTitle());
+        assertEquals("Servers" + InfoFormats.SEP + "1 player online",
+                InfoFormats.online(Collections.singletonList(entry("a", ServerState.STARTED, "Steve"))).getTitle());
+    }
+
+    @Test
+    void onlinesColourSumsUpTheServers() {
+        assertEquals(Colours.GREEN, colour(ServerState.STARTED, ServerState.STARTED));
+        assertEquals(Colours.ORANGE, colour(ServerState.STARTED, ServerState.OFFLINE));
+        assertEquals(Colours.ORANGE, colour(ServerState.STARTED, ServerState.UNRESPONSIVE));
+        assertEquals(Colours.ORANGE, colour(ServerState.STARTING));
+        assertEquals(Colours.RED, colour(ServerState.STOPPED, ServerState.CRASHED));
+    }
+
+    @Test
+    void theInfoMessagesColourComesFromTheListedServersOnly() {
+        List<InfoServer> a5 = Collections.singletonList(listed(A5));
+        S2CServerEntry up = entry("a5", ServerState.STARTED);
+        assertEquals(Colours.GREEN, infoColour(a5, Collections.singletonList(up)));
+        // Not in info_servers, so it doesn't count
+        assertEquals(Colours.GREEN, infoColour(a5, Arrays.asList(up, entry("sb", ServerState.OFFLINE))));
+        // Listed, but the hub hasn't heard from it
+        assertEquals(Colours.RED, infoColour(a5, Collections.emptyList()));
+        assertEquals(Colours.ORANGE,
+                infoColour(Arrays.asList(listed(A5), new InfoServer("sb")), Collections.singletonList(up)));
+    }
+
+    /** The colour of the info message's embed. */
+    private static int infoColour(List<InfoServer> listed, List<S2CServerEntry> live) {
+        return InfoFormats.message(Collections.emptyList(), listed, live, NO_TIMES, NO_LINKS).getEmbeds().get(0)
+                .getColorRaw();
+    }
+
+    /** The colour of the answer to /online for servers in these states. */
+    private static int colour(ServerState... states) {
+        List<S2CServerEntry> servers = new ArrayList<>();
+        for (ServerState state : states) {
+            servers.add(entry("s" + servers.size(), state));
+        }
+        return InfoFormats.online(servers).getColorRaw();
+    }
+
+    @Test
+    void onlineNeverPassesDiscordsLimit() {
+        List<S2CServerEntry> servers = new ArrayList<>();
+        for (int i = 0; i < 100; i++) {
+            servers.add(entry("s" + i, ServerState.STARTED, "Steve"));
+        }
+
+        String text = InfoFormats.online(servers).getDescription();
+
+        assertEquals(InfoFormats.MAX_LIST, text.length());
+        assertTrue(text.endsWith("…"));
     }
 }

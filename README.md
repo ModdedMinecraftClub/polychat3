@@ -131,7 +131,7 @@ The bot keeps a message with an Apply button in one channel. The button opens a 
 
 An approved applicant gets that server's Discord role. The hub also runs `promote_command` on the game server, at once or when it next starts.
 
-The bot needs Manage Roles, a role of its own above every role it gives, and Attach Files and Read Message History in the staff channel.
+The bot needs Manage Roles, a role of its own above every role it gives, and Attach Files, Embed Links and Read Message History in the staff channel.
 
 ## Commands
 

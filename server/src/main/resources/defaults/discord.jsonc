@@ -47,11 +47,11 @@
     //on that game server, at once or when it next starts; a rejected one is told the reason. With "enabled"
     //false nothing below is read.
     //The bot needs Manage Roles, a role of its own above every role it gives, and in the staff channel Attach
-    //Files and Read Message History. Applications are kept in config/discord-applications.json
+    //Files, Embed Links and Read Message History. Applications are kept in config/discord-applications.json
     "applications" : {
         "enabled" : false,
-        //The id of the channel with the Apply button. The bot edits its own message there, so the button stays
-        //in one place
+        //The id of the channel with the Apply button. When something is posted under the bot's message
+        //there, the bot posts it again within five minutes and deletes the old one, so the button stays at the bottom
         "apply_channel_id" : "",
         //The id of the channel where applicants are told the result, with a ping. It may be the apply channel
         "results_channel_id" : "",

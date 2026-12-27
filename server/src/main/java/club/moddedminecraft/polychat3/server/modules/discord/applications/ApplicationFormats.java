@@ -3,8 +3,10 @@ package club.moddedminecraft.polychat3.server.modules.discord.applications;
 import java.util.Collections;
 import java.util.List;
 
+import club.moddedminecraft.polychat3.server.modules.discord.Colours;
 import club.moddedminecraft.polychat3.server.modules.discord.DiscordFormats;
 
+import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.attachmentupload.AttachmentUpload;
 import net.dv8tion.jda.api.components.buttons.Button;
@@ -12,6 +14,7 @@ import net.dv8tion.jda.api.components.label.Label;
 import net.dv8tion.jda.api.components.selections.StringSelectMenu;
 import net.dv8tion.jda.api.components.textinput.TextInput;
 import net.dv8tion.jda.api.components.textinput.TextInputStyle;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.modals.Modal;
 import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
@@ -250,11 +253,11 @@ final class ApplicationFormats {
     }
 
     /**
-     * The staff channel's post about an application: its number, who applied, for which server and under which
-     * Minecraft name, when, and where it stands. Such as:
+     * The staff channel's post about an application, as an embed: its number, who applied, for which server and
+     * under which Minecraft name, when, and where it stands, with a bar coloured by {@link #staffColour}. Such as:
      *
      * <pre>
-     * **Application 7**
+     * Application 7
      * &lt;@42&gt; wants to join **All the Mods 5** as `Steve`.
      * Sent &lt;t:1700000000:f&gt;
      * Waiting for a decision.
@@ -262,15 +265,33 @@ final class ApplicationFormats {
      *
      * <p>An approved one has a line more, which says how far its promotion has got.
      *
-     * <p>It holds {@code <@id>}, so whoever posts it must allow no mentions, or the people in it are pinged.
-     *
      * @param application the application as it stands now.
      * @param serverName the name config gives its game server.
      */
-    static String staffPost(Application application, String serverName) {
+    static MessageEmbed staffEmbed(Application application, String serverName) {
+        return new EmbedBuilder().setTitle("Application " + application.getNumber()).setColor(staffColour(application))
+                .setDescription(staffText(application, serverName)).build();
+    }
+
+    /** The colour of a staff post: orange while the application waits, green once approved, red once rejected. */
+    static int staffColour(Application application) {
+        switch (application.getStatus()) {
+            case PENDING:
+                return Colours.ORANGE;
+            case APPROVED:
+                return Colours.GREEN;
+            case REJECTED:
+                return Colours.RED;
+        }
+
+        // The store never holds an application without a status, so this is not reached
+        throw new IllegalStateException("application " + application.getNumber() + " has no status");
+    }
+
+    /** What the staff post says under its number: who applied for what, when, and where the application stands. */
+    private static String staffText(Application application, String serverName) {
         // The Minecraft name holds only letters, digits and _, so it needs no escaping inside the code span
-        String post = "**Application " + application.getNumber() + "**\n"
-                + "<@" + application.getUser() + "> wants to join **" + DiscordFormats.plain(serverName) + "** as `"
+        String post = "<@" + application.getUser() + "> wants to join **" + DiscordFormats.plain(serverName) + "** as `"
                 + application.getName() + "`.\n"
                 + "Sent <t:" + application.getAt() + ":f>\n"
                 + decision(application);

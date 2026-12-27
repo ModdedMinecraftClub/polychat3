@@ -5,9 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
 import club.moddedminecraft.polychat3.core.payloads.ServerState;
-import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 import club.moddedminecraft.polychat3.server.module.ReloadResult;
 
 import net.dv8tion.jda.api.utils.MarkdownSanitizer;
@@ -52,41 +50,6 @@ public final class DiscordFormats {
     /** {@code `[A5]` All the Mods 5 started} */
     static String status(String server, String serverName, ServerState state) {
         return tag(server) + plain(serverName) + " " + describe(state);
-    }
-
-    /**
-     * The answer to /online: one line per server, for example
-     * {@code `[A5]` All the Mods 5: started, 2/20 players (Steve, Alex), a5.example.com}. A server that isn't
-     * running shows only its state, and the address only shows when the server gave one. Never longer than
-     * Discord's {@link #MESSAGE_LIMIT}.
-     */
-    static String online(List<S2CServerEntry> servers) {
-        if (servers.isEmpty()) {
-            return "No game server has connected yet.";
-        }
-        StringBuilder text = new StringBuilder();
-        for (S2CServerEntry server : servers) {
-            if (text.length() > 0) {
-                text.append('\n');
-            }
-            text.append(tag(server.getId())).append(plain(server.getName())).append(": ")
-                    .append(server.getState().name().toLowerCase(Locale.ROOT));
-            if (running(server.getState())) {
-                text.append(", ").append(server.getPlayers().size()).append('/').append(server.getMaxPlayers())
-                        .append(" players");
-                if (!server.getPlayers().isEmpty()) {
-                    List<String> names = new ArrayList<>();
-                    for (PlayerInfo player : server.getPlayers()) {
-                        names.add(plain(player.getName()));
-                    }
-                    text.append(" (").append(String.join(", ", names)).append(')');
-                }
-            }
-            if (server.getAddress() != null && !server.getAddress().isEmpty()) {
-                text.append(", ").append(plain(server.getAddress()));
-            }
-        }
-        return fit(text.toString(), MESSAGE_LIMIT);
     }
 
     /**

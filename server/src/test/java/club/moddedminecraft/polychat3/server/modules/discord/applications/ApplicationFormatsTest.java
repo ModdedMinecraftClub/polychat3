@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 
 import com.google.gson.Gson;
 
+import club.moddedminecraft.polychat3.server.modules.discord.Colours;
+
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.components.buttons.ButtonStyle;
 import net.dv8tion.jda.api.components.label.Label;
@@ -50,32 +52,50 @@ class ApplicationFormatsTest {
                 ApplicationFormats.decision(pending().rejected(STAFF, 1700000500L, "**wrong** _server_")));
     }
 
+    /** The text of the staff post's embed. */
+    private static String staffText(Application application, String serverName) {
+        return ApplicationFormats.staffEmbed(application, serverName).getDescription();
+    }
+
+    @Test
+    void theStaffPostsTitleIsTheNumberOfTheApplication() {
+        assertEquals("Application 7", ApplicationFormats.staffEmbed(pending(), "All the Mods 5").getTitle());
+    }
+
+    @Test
+    void theStaffPostsColourShowsWhereTheApplicationStands() {
+        assertEquals(Colours.ORANGE, staffColour(pending()));
+        assertEquals(Colours.GREEN, staffColour(pending().approved(STAFF, 1700000500L)));
+        assertEquals(Colours.RED, staffColour(pending().rejected(STAFF, 1700000500L, "No screenshot")));
+    }
+
+    /** The colour of the staff post's embed. */
+    private static int staffColour(Application application) {
+        return ApplicationFormats.staffEmbed(application, "All the Mods 5").getColorRaw();
+    }
+
     @Test
     void theStaffPostSaysWhoAppliedForWhichServerUnderWhichName() {
-        assertEquals("**Application 7**\n"
-                + "<@" + APPLICANT + "> wants to join **All the Mods 5** as `Steve_2`.\n"
+        assertEquals("<@" + APPLICANT + "> wants to join **All the Mods 5** as `Steve_2`.\n"
                 + "Sent <t:1700000000:f>\n"
                 + "Waiting for a decision.",
-                ApplicationFormats.staffPost(pending(), "All the Mods 5"));
+                staffText(pending(), "All the Mods 5"));
     }
 
     @Test
     void theStaffPostEndsWithTheDecision() {
-        assertEquals("**Application 7**\n"
-                + "<@" + APPLICANT + "> wants to join **All the Mods 5** as `Steve_2`.\n"
+        assertEquals("<@" + APPLICANT + "> wants to join **All the Mods 5** as `Steve_2`.\n"
                 + "Sent <t:1700000000:f>\n"
                 + "Rejected by <@" + STAFF + "> <t:1700000500:R>: No screenshot",
-                ApplicationFormats.staffPost(pending().rejected(STAFF, 1700000500L, "No screenshot"),
-                        "All the Mods 5"));
+                staffText(pending().rejected(STAFF, 1700000500L, "No screenshot"), "All the Mods 5"));
     }
 
     @Test
     void formattingInAServersNameShowsAsTyped() {
-        assertEquals("**Application 7**\n"
-                + "<@" + APPLICANT + "> wants to join **All\\_the\\_Mods \\*5\\*** as `Steve_2`.\n"
+        assertEquals("<@" + APPLICANT + "> wants to join **All\\_the\\_Mods \\*5\\*** as `Steve_2`.\n"
                 + "Sent <t:1700000000:f>\n"
                 + "Waiting for a decision.",
-                ApplicationFormats.staffPost(pending(), "All_the_Mods *5*"));
+                staffText(pending(), "All_the_Mods *5*"));
     }
 
     @Test
@@ -97,12 +117,11 @@ class ApplicationFormatsTest {
 
     @Test
     void theStaffPostOfAnApprovedApplicationEndsWithThePromotionLine() {
-        assertEquals("**Application 7**\n"
-                + "<@" + APPLICANT + "> wants to join **All the Mods 5** as `Steve_2`.\n"
+        assertEquals("<@" + APPLICANT + "> wants to join **All the Mods 5** as `Steve_2`.\n"
                 + "Sent <t:1700000000:f>\n"
                 + "Approved by <@" + STAFF + "> <t:1700000500:R>.\n"
                 + "Waiting for the game server to run the promote command.",
-                ApplicationFormats.staffPost(pending().approved(STAFF, 1700000500L), "All the Mods 5"));
+                staffText(pending().approved(STAFF, 1700000500L), "All the Mods 5"));
     }
 
     @Test

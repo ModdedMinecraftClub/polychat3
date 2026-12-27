@@ -86,7 +86,7 @@ final class DiscordListener extends ListenerAdapter {
         if (event.getName().equals("online")) {
             event.deferReply().queue();
             context.serverList().thenAccept(servers -> {
-                event.getHook().editOriginal(DiscordFormats.online(servers)).queue();
+                event.getHook().editOriginalEmbeds(InfoFormats.online(servers)).queue();
             }).exceptionally(error -> failed(event, error));
         }
         if (event.getName().equals("tps")) {

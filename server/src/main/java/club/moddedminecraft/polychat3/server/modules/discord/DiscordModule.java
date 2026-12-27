@@ -46,6 +46,8 @@ public class DiscordModule implements Module {
      * hears from the bot when the message changed.
      */
     private static final int INFO_REFRESH_SECONDS = 10;
+    /** How often the message with the Apply button is moved back to the bottom of its channel, if it isn't there. */
+    private static final int APPLY_MOVE_MINUTES = 5;
 
     private ModuleContext context;
     /** The config in use. A reload puts a new one here on the hub thread while JDA's threads read it too. */
@@ -65,6 +67,8 @@ public class DiscordModule implements Module {
     private Applications applications;
     /** The timer that keeps the info message up to date; null when there is no info message. */
     private ScheduledFuture<?> infoTimer;
+    /** The timer that keeps the Apply message at the bottom of its channel; null when applications are off. */
+    private ScheduledFuture<?> applyTimer;
     /** The last state posted for each server, by id, so a repeated status isn't posted twice. Hub thread only. */
     private final Map<String, ServerState> states = new HashMap<>();
     /**
@@ -112,6 +116,7 @@ public class DiscordModule implements Module {
             store.load();
             applications = new Applications(jda, config.getApplications(), store, context, this::isModerator);
             jda.addEventListener(applications);
+            applyTimer = context.every(APPLY_MOVE_MINUTES, TimeUnit.MINUTES, applications::keepApplyMessageLast);
         }
         context.onRelayed(this::relayed);
         jda.addEventListener(
@@ -160,6 +165,9 @@ public class DiscordModule implements Module {
     public void disable() {
         if (infoTimer != null) {
             infoTimer.cancel(false);
+        }
+        if (applyTimer != null) {
+            applyTimer.cancel(false);
         }
         if (jda != null) {
             jda.shutdown();

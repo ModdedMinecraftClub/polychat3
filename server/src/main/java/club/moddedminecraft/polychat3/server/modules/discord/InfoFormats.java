@@ -2,16 +2,19 @@ package club.moddedminecraft.polychat3.server.modules.discord;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 import club.moddedminecraft.polychat3.core.payloads.PlayerInfo;
+import club.moddedminecraft.polychat3.core.payloads.ServerState;
 import club.moddedminecraft.polychat3.core.payloads.s2c.S2CServerEntry;
 
 import net.dv8tion.jda.api.EmbedBuilder;
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
+import net.dv8tion.jda.api.entities.MessageEmbed;
 import net.dv8tion.jda.api.utils.messages.MessageCreateBuilder;
 import net.dv8tion.jda.api.utils.messages.MessageCreateData;
 
@@ -47,7 +50,7 @@ final class InfoFormats {
 
     /**
      * The info message: the config's lines of text, one under the other, and under them an embed with the list of
-     * servers when the config lists any, and under that the config's link buttons. With no text and no server it
+     * servers when the config lists any, coloured by {@link #colour}, and under that the config's link buttons. With no text and no server it
      * says {@link #NO_TEXT}. It pings nobody.
      *
      * @param text the lines from info_text, already checked to fit in one message.
@@ -67,7 +70,13 @@ final class InfoFormats {
         MessageCreateBuilder message = new MessageCreateBuilder().setContent(content)
                 .setAllowedMentions(Collections.emptySet());
         if (!list.isEmpty()) {
-            message.setEmbeds(new EmbedBuilder().setTitle(EMBED_TITLE).setDescription(list).build());
+            List<S2CServerEntry> shown = new ArrayList<>();
+            for (InfoServer server : listed) {
+                // null for one the hub hasn't heard from, which colour counts as not running
+                shown.add(find(live, server.getId()));
+            }
+            message.setEmbeds(new EmbedBuilder().setTitle(EMBED_TITLE).setColor(colour(shown)).setDescription(list)
+                    .build());
         }
         // Discord refuses a row with no button in it, so with no link there are no rows at all
         if (!links.isEmpty()) {
@@ -179,6 +188,60 @@ final class InfoFormats {
         }
         // The last server's two line breaks aren't wanted at the very end
         return text.toString().trim();
+    }
+
+    /**
+     * The answer to /online: an embed that looks like the list in the info message, with every server the hub has
+     * heard from since it started, in any state. The title says how many players are on in all, and the bar beside
+     * it is coloured by {@link #colour}. Servers that are running come first. Each has its id in front of its name,
+     * for the commands that take one.
+     *
+     * @param live every server the hub has heard from since it started, in the hub's order; not changed.
+     */
+    static MessageEmbed online(List<S2CServerEntry> live) {
+        if (live.isEmpty()) {
+            return new EmbedBuilder().setTitle(EMBED_TITLE).setDescription("No game server has connected yet.").build();
+        }
+        List<S2CServerEntry> sorted = new ArrayList<>(live);
+        // false sorts before true, so the ones not running go last; within each half the hub's order stays
+        sorted.sort(Comparator.comparing(server -> !DiscordFormats.running(server.getState())));
+        StringBuilder text = new StringBuilder();
+        int players = 0;
+        for (S2CServerEntry server : sorted) {
+            // Only the id: the name and the address are then the ones the server itself reports
+            text.append(DiscordFormats.tag(server.getId()))
+                    .append(server(new InfoServer(server.getId()), server, true, null)).append("\n\n");
+            if (DiscordFormats.running(server.getState())) {
+                players += server.getPlayers().size();
+            }
+        }
+        String title = EMBED_TITLE + SEP + players + (players == 1 ? " player online" : " players online");
+        return new EmbedBuilder().setTitle(title).setColor(colour(live))
+                .setDescription(DiscordFormats.fit(text.toString().trim(), MAX_LIST)).build();
+    }
+
+    /**
+     * The colour that sums up these servers: {@link Colours#GREEN} when every one is online, {@link Colours#RED} when none
+     * is running, and {@link Colours#ORANGE} for anything between, also when one is starting or not responding.
+     *
+     * @param live at least one server; null in it stands for a server the hub hasn't heard from, which counts as
+     *        not running.
+     */
+    static int colour(List<S2CServerEntry> live) {
+        boolean allUp = true;
+        boolean allDown = true;
+        for (S2CServerEntry server : live) {
+            if (server == null || server.getState() != ServerState.STARTED) {
+                allUp = false;
+            }
+            if (server != null && DiscordFormats.running(server.getState())) {
+                allDown = false;
+            }
+        }
+        if (allUp) {
+            return Colours.GREEN;
+        }
+        return allDown ? Colours.RED : Colours.ORANGE;
     }
 
     /** The name to show: the config's, else the one the server itself reports, else its id in capitals. */
