@@ -109,13 +109,14 @@ public final class ModuleContext {
      *
      * @param target the player's Minecraft UUID, dashed.
      * @param muted true to mute, false to unmute.
+     * @param seconds how long the mute lasts, or null for good and for an unmute.
      * @param by who did it, for example a Discord user id.
      * @return completed on the hub thread with true if the mute list changed and false if it already was that way,
      *         or exceptionally with IllegalArgumentException if target isn't a dashed UUID.
      * @see Hub#mute
      */
-    public CompletableFuture<Boolean> mute(String target, boolean muted, String by) {
-        return hub.mute(target, muted, by);
+    public CompletableFuture<Boolean> mute(String target, boolean muted, Long seconds, String by) {
+        return hub.mute(target, muted, seconds, by);
     }
 
     /**
@@ -123,13 +124,14 @@ public final class ModuleContext {
      *
      * @param name the player's Minecraft name.
      * @param reason why, in one line.
+     * @param seconds how long the ban lasts, or null for good.
      * @param by who did it, for example a Discord user id.
      * @return completed on the hub thread with whether the ban list changed and each running game server's answer,
      *         or exceptionally with IllegalArgumentException if name is not a player name or reason is not a reason.
      * @see Hub#ban
      */
-    public CompletableFuture<BanResult> ban(String name, String reason, String by) {
-        return hub.ban(name, reason, by);
+    public CompletableFuture<BanResult> ban(String name, String reason, Long seconds, String by) {
+        return hub.ban(name, reason, seconds, by);
     }
 
     /**

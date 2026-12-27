@@ -36,7 +36,7 @@ class BansTest {
     @Test
     void aBanKeepsEverythingItWasGiven() throws IOException {
         Bans bans = load("[]");
-        assertTrue(bans.ban("Steve", UUID, "griefing spawn", MOD, 1764800000L));
+        assertTrue(bans.ban("Steve", UUID, "griefing spawn", MOD, 1764800000L, null));
         Ban ban = only(bans);
         assertEquals("Steve", ban.getName());
         assertEquals(UUID, ban.getUuid());
@@ -49,9 +49,9 @@ class BansTest {
     @Test
     void banningABannedPlayerChangesNothing() throws IOException {
         Bans bans = load("[]");
-        assertTrue(bans.ban("Steve", UUID, "griefing spawn", MOD, 100));
-        assertFalse(bans.ban("Steve", UUID, "another reason", "console", 200), "already banned");
-        assertFalse(bans.ban("STEVE", null, "another reason", "console", 200), "same player in capitals");
+        assertTrue(bans.ban("Steve", UUID, "griefing spawn", MOD, 100, null));
+        assertFalse(bans.ban("Steve", UUID, "another reason", "console", 200, null), "already banned");
+        assertFalse(bans.ban("STEVE", null, "another reason", "console", 200, null), "same player in capitals");
         Ban ban = only(bans);
         assertEquals("griefing spawn", ban.getReason());
         assertEquals(MOD, ban.getBy());
@@ -59,9 +59,43 @@ class BansTest {
     }
 
     @Test
+    void aBanThatHasRunOutIsExpired() throws IOException {
+        Bans bans = load("[]");
+        bans.ban("Steve", null, "griefing", MOD, 100, 200L);
+        bans.ban("Alex", null, "spam", MOD, 100, 150L);
+        assertEquals(Collections.emptyList(), bans.expired(149));
+        assertEquals(Collections.singletonList("Alex"), bans.expired(150), "it ends at that second");
+        assertEquals(Arrays.asList("Alex", "Steve"), bans.expired(1000));
+    }
+
+    @Test
+    void aBanWithNoEndNeverExpires() throws IOException {
+        Bans bans = load("[{\"name\":\"Old\",\"reason\":\"x\",\"by\":\"console\",\"at\":1,\"pardoned\":false}]");
+        bans.ban("Steve", null, "griefing", MOD, 100, null);
+        assertNull(bans.list().get(0).getExpires(), "a file from before bans could end");
+        assertEquals(Collections.emptyList(), bans.expired(Long.MAX_VALUE));
+    }
+
+    @Test
+    void aPardonedPlayerIsNotExpired() throws IOException {
+        Bans bans = load("[]");
+        bans.ban("Steve", null, "griefing", MOD, 100, 200L);
+        bans.pardon("Steve");
+        assertEquals(Collections.emptyList(), bans.expired(1000));
+    }
+
+    @Test
+    void theEndSurvivesARestart() throws IOException {
+        load("[]").ban("Steve", null, "griefing", MOD, 100, 200L);
+        Bans again = new Bans(dir.resolve("bans.json"));
+        again.load();
+        assertEquals(200L, again.list().get(0).getExpires());
+    }
+
+    @Test
     void aPardonKeepsTheEntryAndMarksIt() throws IOException {
         Bans bans = load("[]");
-        bans.ban("Steve", UUID, "griefing spawn", MOD, 100);
+        bans.ban("Steve", UUID, "griefing spawn", MOD, 100, null);
         assertTrue(bans.pardon("steve"));
         Ban ban = only(bans);
         assertTrue(ban.isPardoned(), "the entry stays so the pardon is replayed");
@@ -76,7 +110,7 @@ class BansTest {
     void pardonReturnsTrueOnlyWhenTheListChanges() throws IOException {
         Bans bans = load("[]");
         assertFalse(bans.pardon("Steve"), "never banned");
-        bans.ban("Steve", UUID, "griefing spawn", MOD, 100);
+        bans.ban("Steve", UUID, "griefing spawn", MOD, 100, null);
         assertTrue(bans.pardon("Steve"));
         assertFalse(bans.pardon("Steve"), "already pardoned");
     }
@@ -84,9 +118,9 @@ class BansTest {
     @Test
     void aPardonedPlayerCanBeBannedAgainWithANewReason() throws IOException {
         Bans bans = load("[]");
-        bans.ban("Steve", UUID, "griefing spawn", MOD, 100);
+        bans.ban("Steve", UUID, "griefing spawn", MOD, 100, null);
         bans.pardon("Steve");
-        assertTrue(bans.ban("steve", null, "did it again", "console", 300));
+        assertTrue(bans.ban("steve", null, "did it again", "console", 300, null));
         Ban ban = only(bans);
         assertFalse(ban.isPardoned());
         assertEquals("steve", ban.getName());
@@ -101,8 +135,8 @@ class BansTest {
         Path file = dir.resolve("bans.json");
         Bans bans = new Bans(file);
         bans.load();
-        bans.ban("Steve", UUID, "griefing spawn", MOD, 100);
-        bans.ban("alex_99", null, "x-ray", "console", 200);
+        bans.ban("Steve", UUID, "griefing spawn", MOD, 100, null);
+        bans.ban("alex_99", null, "x-ray", "console", 200, null);
         bans.pardon("Steve");
 
         Bans reloaded = new Bans(file);
@@ -131,16 +165,16 @@ class BansTest {
     @Test
     void listIsSortedByNameWhateverItsCase() throws IOException {
         Bans bans = load("[]");
-        bans.ban("steve", null, "a", MOD, 1);
-        bans.ban("Alex", null, "b", MOD, 2);
-        bans.ban("Zed", null, "c", MOD, 3);
+        bans.ban("steve", null, "a", MOD, 1, null);
+        bans.ban("Alex", null, "b", MOD, 2, null);
+        bans.ban("Zed", null, "c", MOD, 3, null);
         assertEquals(Arrays.asList("Alex", "steve", "Zed"), names(bans));
     }
 
     @Test
     void listIsACopy() throws IOException {
         Bans bans = load("[]");
-        bans.ban("Steve", null, "a", MOD, 1);
+        bans.ban("Steve", null, "a", MOD, 1, null);
         bans.list().clear();
         assertEquals(1, bans.list().size());
     }
@@ -177,7 +211,7 @@ class BansTest {
     void entryFindsAPlayerWhateverTheCase() throws IOException {
         Bans bans = load("[]");
         assertNull(bans.entry("Steve"));
-        bans.ban("Steve", UUID, "griefing spawn", MOD, 100);
+        bans.ban("Steve", UUID, "griefing spawn", MOD, 100, null);
         assertEquals("Steve", bans.entry("STEVE").getName());
         bans.pardon("Steve");
         assertTrue(bans.entry("steve").isPardoned(), "a pardoned entry is still an entry");
@@ -228,10 +262,10 @@ class BansTest {
     void banRefusesWhatLoadWouldRefuseAndKeepsTheListAsItWas() throws IOException {
         Path file = dir.resolve("bans.json");
         Bans bans = new Bans(file);
-        assertThrows(IllegalArgumentException.class, () -> bans.ban("@a", null, "griefing", MOD, 1));
-        assertThrows(IllegalArgumentException.class, () -> bans.ban("Steve", null, "with @e", MOD, 1));
-        assertThrows(IllegalArgumentException.class, () -> bans.ban("Steve", null, "", MOD, 1));
-        assertThrows(IllegalArgumentException.class, () -> bans.ban("Steve", null, "griefing", null, 1));
+        assertThrows(IllegalArgumentException.class, () -> bans.ban("@a", null, "griefing", MOD, 1, null));
+        assertThrows(IllegalArgumentException.class, () -> bans.ban("Steve", null, "with @e", MOD, 1, null));
+        assertThrows(IllegalArgumentException.class, () -> bans.ban("Steve", null, "", MOD, 1, null));
+        assertThrows(IllegalArgumentException.class, () -> bans.ban("Steve", null, "griefing", null, 1, null));
         assertEquals(Collections.emptyList(), bans.list());
         assertFalse(Files.exists(file), "nothing was saved");
     }

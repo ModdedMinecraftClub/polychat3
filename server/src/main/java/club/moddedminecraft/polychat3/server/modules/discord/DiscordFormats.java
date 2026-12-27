@@ -179,9 +179,10 @@ public final class DiscordFormats {
      * @param name the player's name, or what the person typed when the player isn't online; a UUID in that case.
      * @param uuid the player's UUID, which the hub accepted.
      * @param muted true for /mute, false for /unmute.
+     * @param expires when the mute ends, in seconds since the start of 1970, or null for never and for an unmute.
      * @param changed false if the player already was that way.
      */
-    static String muteDone(String name, String uuid, boolean muted, boolean changed) {
+    static String muteDone(String name, String uuid, boolean muted, Long expires, boolean changed) {
         String code = "`" + uuid.toLowerCase(Locale.ROOT) + "`";
         // The UUID is always shown: it is the only way to name the player once they are offline
         String who = name.equalsIgnoreCase(uuid) ? code : player(name) + " (" + code + ")";
@@ -191,7 +192,7 @@ public final class DiscordFormats {
         if (!muted) {
             return "Unmuted " + who + ".";
         }
-        return "Muted " + who + ". Once they are offline, /unmute needs that UUID.";
+        return "Muted " + who + (expires == null ? "" : " until <t:" + expires + ":f>") + ". Once they are offline, /unmute needs that UUID.";
     }
 
     /** The reply to /mute or /unmute when what was typed is neither the name of someone online nor a UUID. */

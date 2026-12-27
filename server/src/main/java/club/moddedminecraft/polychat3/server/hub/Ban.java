@@ -11,14 +11,22 @@ public final class Ban {
     private final String by;
     private final long at;
     private final boolean pardoned;
+    /** Null for a ban that never ends, also in a file written before bans could end. */
+    private final Long expires;
 
+    /** A ban that never ends. */
     public Ban(String name, String uuid, String reason, String by, long at, boolean pardoned) {
+        this(name, uuid, reason, by, at, pardoned, null);
+    }
+
+    public Ban(String name, String uuid, String reason, String by, long at, boolean pardoned, Long expires) {
         this.name = name;
         this.uuid = uuid;
         this.reason = reason;
         this.by = by;
         this.at = at;
         this.pardoned = pardoned;
+        this.expires = expires;
     }
 
     /** @return the player's Minecraft name, as it was spelled when they were banned. */
@@ -55,5 +63,10 @@ public final class Ban {
     /** @return true if they were unbanned since, so game servers are told to pardon them. */
     public boolean isPardoned() {
         return pardoned;
+    }
+
+    /** @return when the ban ends by itself, in seconds since the start of 1970, or null when it never does. */
+    public Long getExpires() {
+        return expires;
     }
 }

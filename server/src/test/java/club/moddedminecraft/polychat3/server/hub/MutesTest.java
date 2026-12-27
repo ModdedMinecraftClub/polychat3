@@ -41,7 +41,8 @@ class MutesTest {
     void loadRefusesBrokenFiles() throws IOException {
         // Each would otherwise start the hub with an empty list, and the next save would wipe every mute
         for (String content : new String[] {"", "   ", "{", "{\"muted\": []}", "42", "[null]", "[\"nope\"]",
-                "[\"1-2-3-4-5\"]", "[\"" + A + "\"] junk"}) {
+                "[\"1-2-3-4-5\"]", "[\"" + A + "\"] junk", "[[]]", "[{}]", "[{\"uuid\":\"" + A + "\"}]", "[{\"expires\":5}]",
+                "[{\"uuid\":\"nope\",\"expires\":5}]"}) {
             Path file = write(content);
             assertThrows(IOException.class, () -> new Mutes(file).load(), "content: " + content);
         }
@@ -50,19 +51,19 @@ class MutesTest {
     @Test
     void setReturnsTrueOnlyWhenTheListChanges() throws IOException {
         Mutes mutes = load("[]");
-        assertTrue(mutes.set(A, true));
-        assertFalse(mutes.set(A, true), "already muted");
-        assertFalse(mutes.set(A.toUpperCase(), true), "same player in uppercase");
-        assertTrue(mutes.set(A, false));
-        assertFalse(mutes.set(A, false), "already unmuted");
-        assertFalse(mutes.set(B, false), "never muted");
+        assertTrue(mutes.set(A, true, null));
+        assertFalse(mutes.set(A, true, null), "already muted");
+        assertFalse(mutes.set(A.toUpperCase(), true, null), "same player in uppercase");
+        assertTrue(mutes.set(A, false, null));
+        assertFalse(mutes.set(A, false, null), "already unmuted");
+        assertFalse(mutes.set(B, false, null), "never muted");
     }
 
     @Test
     void setRefusesATargetThatIsNotAUuid() throws IOException {
         Mutes mutes = load("[]");
-        assertThrows(IllegalArgumentException.class, () -> mutes.set("nope", true));
-        assertThrows(IllegalArgumentException.class, () -> mutes.set("1-2-3-4-5", true));
+        assertThrows(IllegalArgumentException.class, () -> mutes.set("nope", true, null));
+        assertThrows(IllegalArgumentException.class, () -> mutes.set("1-2-3-4-5", true, null));
         assertEquals(Collections.emptyList(), mutes.list());
     }
 
@@ -71,10 +72,10 @@ class MutesTest {
         Path file = dir.resolve("mutes.json");
         Mutes mutes = new Mutes(file);
         mutes.load();
-        mutes.set(B.toUpperCase(), true);
-        mutes.set(A, true);
-        mutes.set(B, false);
-        mutes.set(B, true);
+        mutes.set(B.toUpperCase(), true, null);
+        mutes.set(A, true, null);
+        mutes.set(B, false, null);
+        mutes.set(B, true, null);
 
         Mutes reloaded = new Mutes(file);
         reloaded.load();
@@ -88,12 +89,47 @@ class MutesTest {
     void unmutingSavesToo() throws IOException {
         Path file = dir.resolve("mutes.json");
         Mutes mutes = new Mutes(file);
-        mutes.set(A, true);
-        mutes.set(A, false);
+        mutes.set(A, true, null);
+        mutes.set(A, false, null);
 
         Mutes reloaded = new Mutes(file);
         reloaded.load();
         assertEquals(Collections.emptyList(), reloaded.list());
+    }
+
+    @Test
+    void aMuteThatHasRunOutIsExpired() throws IOException {
+        Mutes mutes = load("[]");
+        mutes.set(A, true, 200L);
+        mutes.set(B, true, null);
+        assertTrue(mutes.isMuted(A));
+        assertTrue(mutes.isMuted(B), "a mute with no end counts too");
+        assertEquals(Collections.emptyList(), mutes.expired(199));
+        assertEquals(Collections.singletonList(A), mutes.expired(200));
+        assertEquals(Collections.singletonList(A), mutes.expired(Long.MAX_VALUE), "B never ends");
+    }
+
+    @Test
+    void mutingAMutedPlayerKeepsTheEndTheyHave() throws IOException {
+        Mutes mutes = load("[]");
+        mutes.set(A, true, null);
+        assertFalse(mutes.set(A, true, 200L));
+        assertEquals(Collections.emptyList(), mutes.expired(200));
+    }
+
+    @Test
+    void anEndSurvivesARestartAndAMuteWithNoneStaysABareUuid() throws IOException {
+        Path file = dir.resolve("mutes.json");
+        Mutes mutes = new Mutes(file);
+        mutes.set(A, true, 200L);
+        mutes.set(B, true, null);
+        String saved = new String(Files.readAllBytes(file), StandardCharsets.UTF_8).replaceAll("\\s", "");
+        assertEquals("[{\"uuid\":\"" + A + "\",\"expires\":200},\"" + B + "\"]", saved);
+
+        Mutes reloaded = new Mutes(file);
+        reloaded.load();
+        assertEquals(Arrays.asList(A, B), reloaded.list());
+        assertEquals(Collections.singletonList(A), reloaded.expired(200));
     }
 
     @Test
@@ -109,8 +145,8 @@ class MutesTest {
     @Test
     void listIsASortedCopy() throws IOException {
         Mutes mutes = load("[]");
-        mutes.set(B, true);
-        mutes.set(A, true);
+        mutes.set(B, true, null);
+        mutes.set(A, true, null);
         List<String> list = mutes.list();
         assertEquals(Arrays.asList(A, B), list);
         list.clear();

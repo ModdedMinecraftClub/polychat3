@@ -31,20 +31,30 @@ public final class ModerationFormats {
         return "That reason can't be used: it must be 1 to 200 characters and hold no `@`.";
     }
 
+    /** The reply when what was typed as a duration can't be one. It doesn't repeat what was typed either. */
+    static String notADuration() {
+        return "That is not a duration: a number and `m`, `h`, `d` or `w`, for example `12h` or `7d`. "
+                + "Leave it out for good.";
+    }
+
     /**
      * The reply to /ban once the hub has done it.
      *
      * @param name the player's Minecraft name, which the hub accepted.
      * @param reason why, which the hub accepted.
+     * @param expires when the ban ends, or when the one they already had does, in seconds since the start of 1970;
+     *        null for never.
      * @param changed false if the player was banned already.
      * @param servers how many game servers are running and were told to ban the player; each one's own answer
      *        follows in a message of its own.
      */
-    static String banDone(String name, String reason, boolean changed, int servers) {
+    static String banDone(String name, String reason, Long expires, boolean changed, int servers) {
+        String until = expires == null ? "" : " until <t:" + expires + ":f>";
         if (!changed) {
-            return DiscordFormats.plain(name) + " is already banned.";
+            return DiscordFormats.plain(name) + " is already banned" + until + ".";
         }
-        return "Banned " + DiscordFormats.plain(name) + ": " + DiscordFormats.plain(reason) + "\n" + told(servers);
+        return "Banned " + DiscordFormats.plain(name) + until + ": " + DiscordFormats.plain(reason) + "\n"
+                + told(servers);
     }
 
     /**
@@ -151,10 +161,11 @@ public final class ModerationFormats {
         return messages;
     }
 
-    /** One banned player's line in the /bans list: name, reason, the date, and where the ban came from. */
+    /** One banned player's line in the /bans list: name, reason, the date, where the ban came from and when it ends, if it does. */
     private static String line(Ban ban) {
         return DiscordFormats.plain(ban.getName()) + ": " + DiscordFormats.plain(ban.getReason()) + " (<t:"
-                + ban.getAt() + ":d>, " + from(ban.getBy()) + ")";
+                + ban.getAt() + ":d>, " + from(ban.getBy())
+                + (ban.getExpires() == null ? "" : ", until <t:" + ban.getExpires() + ":f>") + ")";
     }
 
     /**

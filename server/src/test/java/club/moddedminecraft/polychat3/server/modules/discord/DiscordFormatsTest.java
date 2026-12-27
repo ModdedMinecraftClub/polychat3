@@ -294,27 +294,29 @@ class DiscordFormatsTest {
     @Test
     void aMuteByNameShowsTheNameAndTheUuid() {
         assertEquals("Muted Steve (`" + STEVE_UUID + "`). Once they are offline, /unmute needs that UUID.",
-                DiscordFormats.muteDone("Steve", STEVE_UUID, true, true));
+                DiscordFormats.muteDone("Steve", STEVE_UUID, true, null, true));
+        assertEquals("Muted Steve (`" + STEVE_UUID + "`) until <t:1700000000:f>. Once they are offline, /unmute needs"
+                + " that UUID.", DiscordFormats.muteDone("Steve", STEVE_UUID, true, 1700000000L, true));
         assertEquals("Unmuted Steve (`" + STEVE_UUID + "`).",
-                DiscordFormats.muteDone("Steve", STEVE_UUID, false, true));
+                DiscordFormats.muteDone("Steve", STEVE_UUID, false, null, true));
     }
 
     @Test
     void aMuteByUuidShowsTheUuidOnceInLowerCase() {
         assertEquals("Muted `" + STEVE_UUID + "`. Once they are offline, /unmute needs that UUID.",
-                DiscordFormats.muteDone(STEVE_UUID.toUpperCase(Locale.ROOT), STEVE_UUID, true, true));
+                DiscordFormats.muteDone(STEVE_UUID.toUpperCase(Locale.ROOT), STEVE_UUID, true, null, true));
         assertEquals("Unmuted `" + STEVE_UUID + "`.",
-                DiscordFormats.muteDone(STEVE_UUID, STEVE_UUID.toUpperCase(Locale.ROOT), false, true));
+                DiscordFormats.muteDone(STEVE_UUID, STEVE_UUID.toUpperCase(Locale.ROOT), false, null, true));
     }
 
     @Test
     void aMuteThatChangedNothingSaysSo() {
         assertEquals("Steve (`" + STEVE_UUID + "`) was already muted.",
-                DiscordFormats.muteDone("Steve", STEVE_UUID, true, false));
+                DiscordFormats.muteDone("Steve", STEVE_UUID, true, null, false));
         assertEquals("Steve (`" + STEVE_UUID + "`) was not muted.",
-                DiscordFormats.muteDone("Steve", STEVE_UUID, false, false));
+                DiscordFormats.muteDone("Steve", STEVE_UUID, false, null, false));
         assertEquals("`" + STEVE_UUID + "` was not muted.",
-                DiscordFormats.muteDone(STEVE_UUID, STEVE_UUID, false, false));
+                DiscordFormats.muteDone(STEVE_UUID, STEVE_UUID, false, null, false));
     }
 
     @Test
@@ -349,7 +351,7 @@ class DiscordFormatsTest {
             typed.append('_');
         }
         List<String> replies = Arrays.asList(
-                DiscordFormats.muteDone(typed.toString(), STEVE_UUID, true, true),
+                DiscordFormats.muteDone(typed.toString(), STEVE_UUID, true, null, true),
                 DiscordFormats.muteFailed(typed.toString()),
                 DiscordFormats.muteAmbiguous(typed.toString(), Arrays.asList(typed.toString(), "`@everyone`")));
         for (String reply : replies) {

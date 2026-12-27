@@ -109,7 +109,7 @@ class HubWhitelistTest {
         Hub hub = hub();
         await(hub.whitelist(Arrays.asList("Alex", "Steve"), "1234"));
         await(hub.unwhitelist(Collections.singletonList("Alex"), "1234"));
-        await(hub.ban("Griefer", "griefing", "1234"));
+        await(hub.ban("Griefer", "griefing", null, "1234"));
         server.connect(hub);
         settle(hub);
         answerLast(hub, true, "");

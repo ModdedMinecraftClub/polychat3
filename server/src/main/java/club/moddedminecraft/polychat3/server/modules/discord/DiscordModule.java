@@ -130,7 +130,9 @@ public class DiscordModule implements Module {
                 WhitelistCommand.command(),
                 Commands.slash("mute", "Mute a player on every server")
                         .addOption(OptionType.STRING, "player",
-                                "The player's name if they are online, or their UUID", true),
+                                "The player's name if they are online, or their UUID", true)
+                        .addOption(OptionType.STRING, "duration",
+                                "How long, for example 30m, 12h or 7d. Leave it out to mute for good", false),
                 Commands.slash("unmute", "Unmute a player on every server")
                         .addOption(OptionType.STRING, "player",
                                 "The player's name if they are online, or their UUID", true));
@@ -139,7 +141,9 @@ public class DiscordModule implements Module {
             commands.addCommands(
                     Commands.slash("ban", "Ban a player on every server")
                             .addOption(OptionType.STRING, "player", "The player's Minecraft name", true)
-                            .addOption(OptionType.STRING, "reason", "Why, in one line", true),
+                            .addOption(OptionType.STRING, "reason", "Why, in one line", true)
+                            .addOption(OptionType.STRING, "duration",
+                                    "How long, for example 12h, 7d or 2w. Leave it out to ban for good", false),
                     Commands.slash("unban", "Unban a player on every server")
                             .addOption(OptionType.STRING, "player", "The player's Minecraft name", true),
                     Commands.slash("bans", "Show who is banned"),

@@ -4,11 +4,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
@@ -63,6 +67,12 @@ public final class Hub {
     private static final long QUIET_CHECK_SECONDS = 5;
     /** How often the hub fails commands that got no answer in time. */
     private static final long EXPIRE_CHECK_SECONDS = 1;
+    /** How often the hub lifts the bans and mutes that have run out. */
+    private static final long END_CHECK_SECONDS = 30;
+    /** The date and time a ban ends, as the banned player reads it. */
+    private static final DateTimeFormatter BAN_END = DateTimeFormatter
+            .ofPattern("d MMM yyyy HH:mm 'UTC'", Locale.ENGLISH)
+            .withZone(ZoneOffset.UTC);
 
     private final byte[] token;
     /** Sent in {@code handshakeAccepted}, so clients know a restarted hub has nothing to replay. */
@@ -124,6 +134,9 @@ public final class Hub {
                 TimeUnit.SECONDS);
         thread.scheduleAtFixedRate(logged(() -> commands.expire(System.nanoTime())), EXPIRE_CHECK_SECONDS,
                 EXPIRE_CHECK_SECONDS, TimeUnit.SECONDS);
+        // The first run is at once, before any server connects: some may have run out while the hub was down
+        thread.scheduleAtFixedRate(logged(this::endBans), 0, END_CHECK_SECONDS, TimeUnit.SECONDS);
+        thread.scheduleAtFixedRate(logged(this::endMutes), 0, END_CHECK_SECONDS, TimeUnit.SECONDS);
     }
 
     /** A socket opened. Starts the handshake timeout. */
@@ -347,15 +360,16 @@ public final class Hub {
      *
      * @param target the player's Minecraft UUID, dashed.
      * @param muted true to mute, false to unmute.
+     * @param seconds how long the mute lasts, or null for good and for an unmute.
      * @param by who did it, for example a Discord user id.
      * @return completed on the hub thread with true if the mute list changed and false if it already was that way,
      *         or exceptionally with IllegalArgumentException if target isn't a dashed UUID.
      */
-    public CompletableFuture<Boolean> mute(String target, boolean muted, String by) {
+    public CompletableFuture<Boolean> mute(String target, boolean muted, Long seconds, String by) {
         CompletableFuture<Boolean> result = new CompletableFuture<>();
         thread.execute(logged(() -> {
             try {
-                result.complete(setMuted(target, muted, by, "a module"));
+                result.complete(setMuted(target, muted, by, seconds == null ? null : now() + seconds, "a module"));
             } catch (IllegalArgumentException e) {
                 result.completeExceptionally(e);
             }
@@ -369,12 +383,13 @@ public final class Hub {
      *
      * @param name the player's Minecraft name.
      * @param reason why, in one line.
+     * @param seconds how long the ban lasts, or null for good.
      * @param by who did it, for example a Discord user id.
      * @return completed on the hub thread with whether the ban list changed and the game servers that were told, or
      *         exceptionally with IllegalArgumentException if name is not a player name or reason is not a reason.
      */
-    public CompletableFuture<BanResult> ban(String name, String reason, String by) {
-        return call(() -> setBanned(name, true, reason, by, "a module"));
+    public CompletableFuture<BanResult> ban(String name, String reason, Long seconds, String by) {
+        return call(() -> setBanned(name, true, reason, by, seconds == null ? null : now() + seconds, "a module"));
     }
 
     /**
@@ -387,7 +402,7 @@ public final class Hub {
      *         exceptionally with IllegalArgumentException if name is not a player name.
      */
     public CompletableFuture<BanResult> pardon(String name, String by) {
-        return call(() -> setBanned(name, false, "", by, "a module"));
+        return call(() -> setBanned(name, false, "", by, null, "a module"));
     }
 
     /**
@@ -412,7 +427,7 @@ public final class Hub {
     public CompletableFuture<WhitelistResult> whitelist(List<String> names, String by) {
         List<String> namesCopy = new ArrayList<>(names);
         return call(() -> {
-            List<String> added = whitelist.add(namesCopy, by, System.currentTimeMillis() / 1000);
+            List<String> added = whitelist.add(namesCopy, by, now());
             LOG.info("{} put {} on the whitelist", by, added);
             return new WhitelistResult(added, enforceWhitelist(added, false));
         });
@@ -431,7 +446,7 @@ public final class Hub {
     public CompletableFuture<WhitelistResult> unwhitelist(List<String> names, String by) {
         List<String> namesCopy = new ArrayList<>(names);
         return call(() -> {
-            List<String> removed = whitelist.remove(namesCopy, by, System.currentTimeMillis() / 1000);
+            List<String> removed = whitelist.remove(namesCopy, by, now());
             LOG.info("{} took {} off the whitelist", by, removed);
             return new WhitelistResult(removed, enforceWhitelist(removed, true));
         });
@@ -605,10 +620,35 @@ public final class Hub {
         }
     }
 
+    /**
+     * Runs every {@link #END_CHECK_SECONDS} on the hub thread. Unbans the players whose ban has run out, on every
+     * game server, as in PROTOCOL.md "Bans".
+     */
+    private void endBans() {
+        for (String name : bans.expired(now())) {
+            setBanned(name, false, "", "expired", null, "the hub");
+        }
+    }
+
+    /**
+     * Runs every {@link #END_CHECK_SECONDS} on the hub thread. Unmutes the players whose mute has run out, on every
+     * game server, as in PROTOCOL.md "Mutes".
+     */
+    private void endMutes() {
+        for (String uuid : mutes.expired(now())) {
+            setMuted(uuid, false, "expired", null, "the hub");
+        }
+    }
+
+    /** @return the time in seconds since the start of 1970, as the hub's lists keep it. */
+    private static long now() {
+        return System.currentTimeMillis() / 1000;
+    }
+
     /** A staff member muted or unmuted a player in game, as in PROTOCOL.md "Mutes". */
     private void mute(String id, C2SMute event) {
         try {
-            setMuted(event.getTarget(), event.isMuted(), event.getBy(), id);
+            setMuted(event.getTarget(), event.isMuted(), event.getBy(), null, id);
         } catch (IllegalArgumentException e) {
             LOG.warn("Ignoring a mute from {}: target {} is not a UUID", id, event.getTarget());
         }
@@ -621,7 +661,7 @@ public final class Hub {
      */
     private void ban(String id, C2SBan event) {
         try {
-            setBanned(event.getTarget(), event.isBanned(), event.getReason(), staff(event.getBy()), id);
+            setBanned(event.getTarget(), event.isBanned(), event.getReason(), staff(event.getBy()), null, id);
         } catch (IllegalArgumentException e) {
             LOG.warn("Ignoring a ban from {}: its target, reason or by is not valid", id);
         }
@@ -659,13 +699,15 @@ public final class Hub {
      * Mutes or unmutes a player, as in PROTOCOL.md "Mutes". A change goes to every game server, including the one
      * it came from; no change sends nothing.
      *
+     * @param expires when the mute ends by itself, in seconds since the start of 1970, or null for never and for an
+     *        unmute.
      * @param where who asked, for the log: a game server's id, or "a module".
      * @return true if the mute list changed.
      * @throws IllegalArgumentException if target isn't a dashed UUID.
      */
-    private boolean setMuted(String target, boolean muted, String by, String where) {
+    private boolean setMuted(String target, boolean muted, String by, Long expires, String where) {
         String uuid = Mutes.normalise(target);
-        boolean changed = mutes.set(uuid, muted);
+        boolean changed = mutes.set(uuid, muted, expires);
         if (changed) {
             LOG.info("{} {} {} on {}", by, muted ? "muted" : "unmuted", uuid, where);
             broadcast(new S2CMute(uuid, muted, by), null);
@@ -681,24 +723,28 @@ public final class Hub {
      * @param banned true to ban, false to unban.
      * @param reason why, in one line; an unban may leave it empty.
      * @param by who did it: a Minecraft UUID, {@code console} or a Discord user id.
+     * @param expires when the ban ends by itself, in seconds since the start of 1970, or null for never and for an
+     *        unban.
      * @param where who asked, for the log: a game server's id, or "a module".
      * @return whether the ban list changed, and the game servers that were told.
      * @throws IllegalArgumentException if name is not a player name or reason is not a reason.
      */
-    private BanResult setBanned(String name, boolean banned, String reason, String by, String where) {
+    private BanResult setBanned(String name, boolean banned, String reason, String by, Long expires, String where) {
         Bans.check(name, banned, reason);
         boolean changed;
         if (banned) {
-            changed = bans.ban(name, roster.uuidOf(name), reason, by, System.currentTimeMillis() / 1000);
+            changed = bans.ban(name, roster.uuidOf(name), reason, by, now(), expires);
         } else {
             changed = bans.pardon(name);
         }
+        // The saved entry, which for an unban is the pardoned one, or null for a player who was never banned
+        Ban entry = bans.entry(name);
+        Long end = entry == null ? null : entry.getExpires();
         if (!changed) {
-            return new BanResult(false, Collections.emptyMap());
+            return new BanResult(false, end, Collections.emptyMap());
         }
         LOG.info("{} {} {} on {}: {}", by, banned ? "banned" : "unbanned", name, where, reason);
-        // The saved entry, which for an unban is the pardoned one
-        return new BanResult(true, enforce(bans.entry(name)));
+        return new BanResult(true, end, enforce(entry));
     }
 
     /**
@@ -753,7 +799,12 @@ public final class Hub {
         if (ban.isPardoned()) {
             return queueCommand(server, "pardon", "pardon $args", Collections.singletonList(ban.getName()));
         }
-        return queueCommand(server, "ban", "ban $args", Arrays.asList(ban.getName(), ban.getReason()));
+        String reason = ban.getReason();
+        if (ban.getExpires() != null) {
+            // The game's own ban knows no end, so the player is told in the reason
+            reason += " (until " + BAN_END.format(Instant.ofEpochSecond(ban.getExpires())) + ")";
+        }
+        return queueCommand(server, "ban", "ban $args", Arrays.asList(ban.getName(), reason));
     }
 
     /**
@@ -862,7 +913,7 @@ public final class Hub {
      * @throws IllegalArgumentException if name is not a player name or reason is not a reason.
      */
     private String addWarn(String name, String reason, String by, String where) {
-        Warn warn = warns.add(name, roster.uuidOf(name), reason, by, System.currentTimeMillis() / 1000);
+        Warn warn = warns.add(name, roster.uuidOf(name), reason, by, now());
         LOG.info("{} warned {} on {}: {}", by, name, where, reason);
         String server = roster.serverOf(name);
         if (server != null) {

@@ -20,6 +20,7 @@ import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
+import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 
 /**
  * Hears what happens in Discord: sends what people type in the chat channel to the game servers, and answers the
@@ -224,6 +225,10 @@ final class DiscordListener extends ListenerAdapter {
     private void mute(SlashCommandInteractionEvent event, boolean muted) {
         String typed = event.getOption("player").getAsString().trim();
         String by = event.getUser().getId();
+        if (refuseBadDuration(event)) {
+            return;
+        }
+        Long seconds = duration(event);
         event.deferReply(true).queue();
         context.serverList().thenAccept(servers -> {
             List<String> uuids = Players.uuidsNamed(servers, typed);
@@ -235,13 +240,34 @@ final class DiscordListener extends ListenerAdapter {
             // The name as the game spells it, also when a UUID was typed; what was typed when they aren't online
             String online = Players.nameOf(servers, target);
             String name = online != null ? online : typed;
-            context.mute(target, muted, by).whenComplete((changed, error) -> {
+            Long expires = seconds == null ? null : System.currentTimeMillis() / 1000 + seconds;
+            context.mute(target, muted, seconds, by).whenComplete((changed, error) -> {
                 // An error here means the hub refused target: it is not a UUID
                 String reply = error != null ? DiscordFormats.muteFailed(typed)
-                        : DiscordFormats.muteDone(name, target, muted, changed);
+                        : DiscordFormats.muteDone(name, target, muted, expires, changed);
                 answerHidden(event, reply);
             });
         }).exceptionally(error -> failed(event, error));
+    }
+
+    /**
+     * Refuses a /ban or a /mute whose duration was typed but can't be read, in a reply only the person who ran it
+     * sees: a typing mistake must not make it last for good. Call it before deferReply, which is already an answer.
+     *
+     * @return true if it was refused, so the command stops there.
+     */
+    private static boolean refuseBadDuration(SlashCommandInteractionEvent event) {
+        if (event.getOption("duration") == null || duration(event) != null) {
+            return false;
+        }
+        event.reply(ModerationFormats.notADuration()).setEphemeral(true).queue();
+        return true;
+    }
+
+    /** @return the command's duration in seconds, or null when none was typed or it can't be read. */
+    private static Long duration(SlashCommandInteractionEvent event) {
+        OptionMapping typed = event.getOption("duration");
+        return typed == null ? null : Durations.seconds(typed.getAsString());
     }
 
     /**
@@ -261,9 +287,14 @@ final class DiscordListener extends ListenerAdapter {
             event.reply(ModerationFormats.notAReason()).setEphemeral(true).queue();
             return;
         }
+        if (refuseBadDuration(event)) {
+            return;
+        }
+        Long seconds = duration(event);
         event.deferReply().queue();
-        context.ban(name, reason, event.getUser().getId()).thenAccept(result -> {
-            String text = ModerationFormats.banDone(name, reason, result.isChanged(), result.getAnswers().size());
+        context.ban(name, reason, seconds, event.getUser().getId()).thenAccept(result -> {
+            String text = ModerationFormats.banDone(name, reason, result.getExpires(), result.isChanged(),
+                    result.getAnswers().size());
             event.getHook().sendMessage(text).setAllowedMentions(Collections.emptySet()).queue();
             for (Map.Entry<String, CompletableFuture<C2SCommandResult>> entry : result.getAnswers().entrySet()) {
                 post(event, entry.getKey(), "ban", entry.getValue());

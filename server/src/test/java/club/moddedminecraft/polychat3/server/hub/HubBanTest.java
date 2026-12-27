@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
@@ -45,7 +47,7 @@ class HubBanTest {
     @Test
     void aBanGoesOnTheList() throws Exception {
         Hub hub = hub();
-        BanResult result = await(hub.ban("Steve", "griefing", "1234"));
+        BanResult result = await(hub.ban("Steve", "griefing", null, "1234"));
         assertTrue(result.isChanged());
         assertTrue(result.getAnswers().isEmpty());
 
@@ -62,8 +64,8 @@ class HubBanTest {
     @Test
     void aSecondBanChangesNothing() throws Exception {
         Hub hub = hub();
-        await(hub.ban("Steve", "griefing", "1234"));
-        BanResult second = await(hub.ban("Steve", "again", "5678"));
+        await(hub.ban("Steve", "griefing", null, "1234"));
+        BanResult second = await(hub.ban("Steve", "again", null, "5678"));
         assertFalse(second.isChanged());
         assertEquals("griefing", await(hub.bans()).get(0).getReason());
     }
@@ -72,7 +74,7 @@ class HubBanTest {
     @Test
     void aNameThatIsNotAPlayerNameIsRefused() throws Exception {
         Hub hub = hub();
-        CompletableFuture<BanResult> refused = hub.ban("@a", "griefing", "1234");
+        CompletableFuture<BanResult> refused = hub.ban("@a", "griefing", null, "1234");
         ExecutionException e = assertThrows(ExecutionException.class, () -> await(refused));
         assertEquals(IllegalArgumentException.class, e.getCause().getClass());
         assertTrue(await(hub.bans()).isEmpty());
@@ -81,7 +83,7 @@ class HubBanTest {
     @Test
     void aReasonThatIsNotAReasonIsRefused() throws Exception {
         Hub hub = hub();
-        CompletableFuture<BanResult> refused = hub.ban("Steve", "", "1234");
+        CompletableFuture<BanResult> refused = hub.ban("Steve", "", null, "1234");
         ExecutionException e = assertThrows(ExecutionException.class, () -> await(refused));
         assertEquals(IllegalArgumentException.class, e.getCause().getClass());
         assertTrue(await(hub.bans()).isEmpty());
@@ -91,7 +93,7 @@ class HubBanTest {
     @Test
     void aPardonKeepsTheEntryMarkedPardoned() throws Exception {
         Hub hub = hub();
-        await(hub.ban("Steve", "griefing", "1234"));
+        await(hub.ban("Steve", "griefing", null, "1234"));
         BanResult result = await(hub.pardon("steve", "5678"));
         assertTrue(result.isChanged());
         assertTrue(result.getAnswers().isEmpty());
@@ -119,7 +121,7 @@ class HubBanTest {
 
     @Test
     void theListIsStillThereAfterTheHubStartsAgain() throws Exception {
-        await(hub().ban("Steve", "griefing", "1234"));
+        await(hub().ban("Steve", "griefing", null, "1234"));
         List<Ban> list = await(hub().bans());
         assertEquals(1, list.size());
         assertEquals("Steve", list.get(0).getName());
@@ -179,7 +181,7 @@ class HubBanTest {
     @Test
     void aServerThatConnectsStartedGetsTheWholeList() throws Exception {
         Hub hub = hub();
-        await(hub.ban("Steve", "griefing", "1234"));
+        await(hub.ban("Steve", "griefing", null, "1234"));
         server.connect(hub);
         settle(hub);
 
@@ -190,11 +192,45 @@ class HubBanTest {
         assertEquals(Arrays.asList("Steve", "griefing"), commands.get(0).getArgs());
     }
 
+    @Test
+    void aBanWithALengthTellsThePlayerWhenItEnds() throws Exception {
+        Hub hub = hub();
+        server.connect(hub);
+        long before = System.currentTimeMillis() / 1000;
+        await(hub.ban("Steve", "griefing", 3600L, "1234"));
+        settle(hub);
+
+        BanResult again = await(hub.ban("Steve", "griefing", null, "1234"));
+        long expires = await(hub.bans()).get(0).getExpires();
+        assertFalse(again.isChanged());
+        assertEquals(expires, again.getExpires(), "the end of the ban they already have");
+        assertTrue(expires >= before + 3600 && expires <= before + 3610, "an hour from now, is " + (expires - before));
+        String reason = server.commands().get(0).getArgs().get(1);
+        assertTrue(reason.matches("griefing \\(until \\d{1,2} [A-Z][a-z]{2} \\d{4} \\d{2}:\\d{2} UTC\\)"), reason);
+    }
+
+    /** The ban ran out while the hub was down: it is lifted before any server is given the list. */
+    @Test
+    void aBanThatRanOutIsLiftedWhenTheHubStarts() throws Exception {
+        Files.write(dir.resolve("bans.json"), ("[{\"name\":\"Steve\",\"reason\":\"griefing\",\"by\":\"1234\",\"at\":100,"
+                + "\"pardoned\":false,\"expires\":200},{\"name\":\"Zed\",\"reason\":\"x\",\"by\":\"1234\",\"at\":100,"
+                + "\"pardoned\":false}]").getBytes(StandardCharsets.UTF_8));
+        Hub hub = hub();
+        server.connect(hub);
+        settle(hub);
+
+        List<Ban> list = await(hub.bans());
+        assertTrue(list.get(0).isPardoned(), "Steve's ban is over");
+        assertFalse(list.get(1).isPardoned(), "Zed's never ends");
+        assertEquals("pardon", server.commands().get(0).getName());
+        assertEquals(Collections.singletonList("Steve"), server.commands().get(0).getArgs());
+    }
+
     /** A pardon stays on the list so a server that was away when it happened still unbans the player. */
     @Test
     void aPardonedEntryIsReplayedAsAPardon() throws Exception {
         Hub hub = hub();
-        await(hub.ban("Steve", "griefing", "1234"));
+        await(hub.ban("Steve", "griefing", null, "1234"));
         await(hub.pardon("Steve", "1234"));
         server.connect(hub);
         settle(hub);
@@ -210,8 +246,8 @@ class HubBanTest {
     @Test
     void theListRunsOneCommandAtATime() throws Exception {
         Hub hub = hub();
-        await(hub.ban("Alex", "spamming", "1234"));
-        await(hub.ban("Steve", "griefing", "1234"));
+        await(hub.ban("Alex", "spamming", null, "1234"));
+        await(hub.ban("Steve", "griefing", null, "1234"));
         Connection connection = server.connect(hub);
         settle(hub);
 
@@ -233,7 +269,7 @@ class HubBanTest {
     @Test
     void aServerThatConnectsStillStartingGetsNothingYet() throws Exception {
         Hub hub = hub();
-        await(hub.ban("Steve", "griefing", "1234"));
+        await(hub.ban("Steve", "griefing", null, "1234"));
         server.connect(hub, "starting");
         settle(hub);
 
@@ -243,7 +279,7 @@ class HubBanTest {
     @Test
     void aServerThatReportsStartedLaterGetsTheWholeListThen() throws Exception {
         Hub hub = hub();
-        await(hub.ban("Steve", "griefing", "1234"));
+        await(hub.ban("Steve", "griefing", null, "1234"));
         Connection connection = server.connect(hub, "starting");
         hub.frame(connection, PayloadCodec.encode(new C2SServerStatus(1, ServerState.STARTED)));
         settle(hub);
@@ -257,7 +293,7 @@ class HubBanTest {
     @Test
     void aServerThatIsStartedAlreadyIsNotToldAgain() throws Exception {
         Hub hub = hub();
-        await(hub.ban("Steve", "griefing", "1234"));
+        await(hub.ban("Steve", "griefing", null, "1234"));
         Connection connection = server.connect(hub, "starting");
         hub.frame(connection, PayloadCodec.encode(new C2SServerStatus(1, ServerState.STARTED)));
         settle(hub);
@@ -273,7 +309,7 @@ class HubBanTest {
     @Test
     void aServerThatStopsAndStartsAgainGetsTheListAgain() throws Exception {
         Hub hub = hub();
-        await(hub.ban("Steve", "griefing", "1234"));
+        await(hub.ban("Steve", "griefing", null, "1234"));
         Connection connection = server.connect(hub);
         settle(hub);
         hub.frame(connection,

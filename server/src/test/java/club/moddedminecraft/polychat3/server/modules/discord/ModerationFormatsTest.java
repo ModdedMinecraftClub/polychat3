@@ -20,20 +20,31 @@ class ModerationFormatsTest {
     @Test
     void aBanSaysWhoWhyAndHowManyServersWereTold() {
         assertEquals("Banned Steve: griefing spawn\nTold 2 game servers. One that isn't running is told when it starts.",
-                ModerationFormats.banDone("Steve", "griefing spawn", true, 2));
+                ModerationFormats.banDone("Steve", "griefing spawn", null, true, 2));
         assertEquals("Banned Steve: griefing spawn\nTold 1 game server. One that isn't running is told when it starts.",
-                ModerationFormats.banDone("Steve", "griefing spawn", true, 1));
+                ModerationFormats.banDone("Steve", "griefing spawn", null, true, 1));
     }
 
     @Test
     void aBanWithNoServerRunningSaysEachIsToldLater() {
         assertEquals("Banned Steve: griefing spawn\nNo game server is running. Each one is told when it starts.",
-                ModerationFormats.banDone("Steve", "griefing spawn", true, 0));
+                ModerationFormats.banDone("Steve", "griefing spawn", null, true, 0));
     }
 
     @Test
     void aBanThatChangedNothingSaysSo() {
-        assertEquals("Steve is already banned.", ModerationFormats.banDone("Steve", "griefing spawn", false, 0));
+        assertEquals("Steve is already banned.", ModerationFormats.banDone("Steve", "griefing spawn", null, false, 0));
+    }
+
+    @Test
+    void aBanWithAnEndSaysWhen() {
+        assertEquals("Banned Steve until <t:1700000000:f>: griefing\nTold 1 game server. One that isn't running is told"
+                + " when it starts.", ModerationFormats.banDone("Steve", "griefing", 1700000000L, true, 1));
+        assertEquals("Steve is already banned until <t:1700000000:f>.",
+                ModerationFormats.banDone("Steve", "griefing", 1700000000L, false, 0));
+        assertEquals(Collections.singletonList("1 player is banned:\nSteve: griefing (<t:5:d>, by <@42>, until <t:9:f>)"),
+                ModerationFormats.banList(Collections.singletonList(
+                        new Ban("Steve", null, "griefing", "42", 5L, false, 9L))));
     }
 
     @Test
@@ -53,8 +64,8 @@ class ModerationFormatsTest {
     @Test
     void theNameAndTheReasonAreEscaped() {
         assertEquals("Banned \\_Steve\\_: \\*\\*griefing\\*\\*\nTold 1 game server. One that isn't running is told when"
-                + " it starts.", ModerationFormats.banDone("_Steve_", "**griefing**", true, 1));
-        assertEquals("\\_Steve\\_ is already banned.", ModerationFormats.banDone("_Steve_", "x", false, 0));
+                + " it starts.", ModerationFormats.banDone("_Steve_", "**griefing**", null, true, 1));
+        assertEquals("\\_Steve\\_ is already banned.", ModerationFormats.banDone("_Steve_", "x", null, false, 0));
         assertEquals("Unbanned \\_Steve\\_.\nTold 1 game server. One that isn't running is told when it starts.",
                 ModerationFormats.unbanDone("_Steve_", true, 1));
         assertEquals("\\_Steve\\_ is not banned.", ModerationFormats.unbanDone("_Steve_", false, 0));

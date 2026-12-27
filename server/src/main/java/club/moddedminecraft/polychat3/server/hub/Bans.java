@@ -82,11 +82,12 @@ final class Bans {
      * @param reason why, in one line.
      * @param by who banned them, as {@link Ban#getBy()} gives it.
      * @param at now, in seconds since the start of 1970.
+     * @param expires when the ban ends by itself, in seconds since the start of 1970, or null for never.
      * @return true if the list changed, false if the player was already banned.
      * @throws IllegalArgumentException if name is not a player name, reason is not a reason or by is null. The
      *         list then stays as it was, so it never holds an entry {@link #load} would refuse.
      */
-    boolean ban(String name, String uuid, String reason, String by, long at) {
+    boolean ban(String name, String uuid, String reason, String by, long at, Long expires) {
         check(name, true, reason);
         if (by == null) {
             throw new IllegalArgumentException("nobody is named as banning");
@@ -95,9 +96,25 @@ final class Bans {
         if (old != null && !old.isPardoned()) {
             return false;
         }
-        bans.put(key(name), new Ban(name, uuid, reason, by, at, false));
+        bans.put(key(name), new Ban(name, uuid, reason, by, at, false, expires));
         save();
         return true;
+    }
+
+    /**
+     * The players whose ban has run out and who are not unbanned yet. Changes nothing: the caller unbans them.
+     *
+     * @param now in seconds since the start of 1970.
+     * @return their names, sorted.
+     */
+    List<String> expired(long now) {
+        List<String> names = new ArrayList<>();
+        for (Ban ban : bans.values()) {
+            if (!ban.isPardoned() && ban.getExpires() != null && ban.getExpires() <= now) {
+                names.add(ban.getName());
+            }
+        }
+        return names;
     }
 
     /**

@@ -196,7 +196,7 @@ and otherwise ignores a `serverStatus` with one.
   the list.
 - `mute`: one player was muted or unmuted, sent to every server. `by` is a
   Minecraft UUID for an in-game mute, `console` for one from a server console,
-  or the Discord user id for a Discord one.
+  the Discord user id for a Discord one, or `expired` when the mute ran out.
   Not relayed with `seq` and never replayed: the next `muteList` carries it.
 
 ## Mutes
@@ -208,6 +208,9 @@ and otherwise ignores a `serverStatus` with one.
   one the change came from. A `mute` that changes nothing (muting a player who
   is already muted) sends nothing. `muteList` and s2c `mute` carry UUIDs in
   lowercase.
+- A mute made through a hub module may have an end. The hub unmutes the player
+  within 30 s of it, or when it next starts. A mute made in game (c2s `mute`)
+  has no end.
 - The hub ignores a `mute` whose `target` is not a dashed UUID. It still
   acknowledges it and logs it.
 - The client keeps its copy from `muteList` and `mute`, and stops a muted
@@ -231,6 +234,10 @@ and otherwise ignores a `serverStatus` with one.
   at a time: `ban` for every banned player and `pardon` for every unbanned
   one. A new server needs no copy of a ban file. A command that fails because
   the player is already banned, or is not banned, is expected.
+- A ban made through a hub module may have an end. The hub unbans the player
+  within 30 s of it, or when it next starts. The game's own ban knows no end, so
+  the hub adds it to the reason, for example `griefing (until 3 Jan 2027 14:00
+  UTC)`. A ban made in game (c2s `ban`) has no end.
 - A reason is 1 to 200 characters on one line. It does not start with a space
   and holds no `@`, which a game could read as a selector such as `@a`.
 - The hub ignores a `ban` whose `target` is not a name or whose `reason` is not
