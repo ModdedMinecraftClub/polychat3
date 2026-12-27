@@ -34,7 +34,7 @@ public class PolychatClient extends GoAgnosticMod{
     /** The hub's mute list. PolychatListener fills it on the session thread; onChat reads it on the game thread. */
     private final MuteList mutes = new MuteList();
     /** Who sees Polychat lines, shared by PolychatListener and /polychat silence. Game thread only. */
-    private final Audience audience = new Audience();
+    private final Audience audience;
     /**
      * Set by onServerStopping, so the shutdown hook can tell a stop from a crash, as polychat2 did. Volatile because
      * the hook's thread reads what the game thread wrote.
@@ -71,6 +71,7 @@ public class PolychatClient extends GoAgnosticMod{
         String colour = CONFIG.getColour().name().toLowerCase(Locale.ROOT);
 
         gameThread = new GameThread(logger);
+        audience = new Audience(Paths.get("config/polychat-silenced.txt"), logger);
         session = new ClientSession(CONFIG.getServerId(), CONFIG.getName(), CONFIG.getToken(), colour,
                 CONFIG.getAddress(), CONFIG.getMaxPlayers(), transport,
                 new PolychatListener(logger, gameThread, mutes, audience),
